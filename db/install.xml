@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" ?>
-<XMLDB PATH="local/coursemigrator/db" VERSION="20261003" COMMENT="XMLDB file for Course Migrator Receiver"
+<XMLDB PATH="local/coursemigrator/db" VERSION="20261215" COMMENT="XMLDB file for Course Migrator Receiver"
     xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
     xsi:noNamespaceSchemaLocation="http://www.moodle.org/xsd/core_xmldb_v2.0.xsd">
 
@@ -38,6 +38,9 @@
                 <FIELD NAME="created_at" TYPE="int" LENGTH="10" NOTNULL="true"/>
                 <FIELD NAME="updated_at" TYPE="int" LENGTH="10" NOTNULL="true"/>
 
+                <FIELD NAME="sftp_transfer_key" TYPE="char" LENGTH="64" NOTNULL="false"/>
+                <FIELD NAME="sftp_request_hash" TYPE="char" LENGTH="64" NOTNULL="false"/>
+                <FIELD NAME="sftp_response_json" TYPE="text" NOTNULL="false"/>
             </FIELDS>
 
             <KEYS>
@@ -53,6 +56,7 @@
                 <INDEX NAME="destination_course_id" UNIQUE="false" FIELDS="destination_course_id"/>
                 <INDEX NAME="restore_status" UNIQUE="false" FIELDS="restore_status"/>
 
+                <INDEX NAME="sftp_transfer_key" UNIQUE="true" FIELDS="sftp_transfer_key"/>
             </INDEXES>
 
         </TABLE>

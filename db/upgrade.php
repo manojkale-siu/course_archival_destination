@@ -88,5 +88,24 @@ function xmldb_local_coursemigrator_upgrade($oldversion) {
         );
     }
 
+    if ($oldversion < 2026121500) {
+        $table = new xmldb_table('course_migrator_receiver');
+        $fields = [
+            new xmldb_field('sftp_transfer_key', XMLDB_TYPE_CHAR, '64'),
+            new xmldb_field('sftp_request_hash', XMLDB_TYPE_CHAR, '64'),
+            new xmldb_field('sftp_response_json', XMLDB_TYPE_TEXT),
+        ];
+        foreach ($fields as $field) {
+            if (!$dbman->field_exists($table, $field)) {
+                $dbman->add_field($table, $field);
+            }
+        }
+        $index = new xmldb_index('sftp_transfer_key', XMLDB_INDEX_UNIQUE, ['sftp_transfer_key']);
+        if (!$dbman->index_exists($table, $index)) {
+            $dbman->add_index($table, $index);
+        }
+        upgrade_plugin_savepoint(true, 2026121500, 'local', 'coursemigrator');
+    }
+
     return true;
 }

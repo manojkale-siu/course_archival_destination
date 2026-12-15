@@ -72,79 +72,50 @@ if (isset($_SERVER['HTTP_X_COURSE_MIGRATOR_TOKEN'])) {
 }
 
 
-if (!hash_equals($receive_token, $token)) {
+$rawmetadata = $_POST['metadata'] ?? '';
+$metadata = is_string($rawmetadata) && $rawmetadata !== '' ? json_decode($rawmetadata, true) : null;
+$usesftp = is_array($metadata) && array_key_exists('transfer', $metadata);
+$transfer = $usesftp ? $metadata['transfer'] : null;
+$mbz = null;
 
-    http_response_code(401);
-
-    coursemigrator_response(
-        false,
-        'Invalid authentication token.'
-    );
+if ($usesftp) {
+    $sourceurl = $metadata['source']['moodle_url'] ?? '';
+    $sourceurl = is_string($sourceurl) ? rtrim(trim($sourceurl), '/') : '';
+    $origin = $CFG->local_coursemigrator_sftp_origins[$sourceurl] ?? [];
+    $origintoken = $origin['token'] ?? '';
+    if (!$sourceurl || !is_string($origintoken) || $origintoken === '' || !is_string($token)
+            || !hash_equals($origintoken, $token)) {
+        http_response_code(401);
+        coursemigrator_response(false, 'Invalid SFTP Origin authentication.');
+    }
+    if (!is_array($transfer) || ($transfer['protocol'] ?? null) !== 'sftp' || isset($_FILES['mbz'])) {
+        http_response_code(400);
+        coursemigrator_response(false, 'Specify a valid SFTP transfer without a multipart MBZ.');
+    }
+} else {
+    if (!is_string($token) || !hash_equals($receive_token, $token)) {
+        http_response_code(401);
+        coursemigrator_response(false, 'Invalid authentication token.');
+    }
+    if (!isset($_FILES['mbz'])) {
+        http_response_code(400);
+        coursemigrator_response(false, 'MBZ file is missing.');
+    }
+    $mbz = $_FILES['mbz'];
+    if ($mbz['error'] !== UPLOAD_ERR_OK) {
+        http_response_code(400);
+        coursemigrator_response(false, 'MBZ upload failed.', ['upload_error' => $mbz['error']]);
+    }
 }
 
-
-// =========================================================
-// Check MBZ upload
-// =========================================================
-
-if (!isset($_FILES['mbz'])) {
-
+if ($rawmetadata === '') {
     http_response_code(400);
-
-    coursemigrator_response(
-        false,
-        'MBZ file is missing.'
-    );
+    coursemigrator_response(false, 'Metadata JSON is missing.');
 }
-
-
-$mbz = $_FILES['mbz'];
-
-if ($mbz['error'] !== UPLOAD_ERR_OK) {
-
-    http_response_code(400);
-
-    coursemigrator_response(
-        false,
-        'MBZ upload failed.',
-        [
-            'upload_error' => $mbz['error']
-        ]
-    );
-}
-
-
-// =========================================================
-// Read metadata
-// =========================================================
-
-if (empty($_POST['metadata'])) {
-
-    http_response_code(400);
-
-    coursemigrator_response(
-        false,
-        'Metadata JSON is missing.'
-    );
-}
-
-
-$metadata = json_decode(
-    $_POST['metadata'],
-    true
-);
-
-
 if (!is_array($metadata)) {
-
     http_response_code(400);
-
-    coursemigrator_response(
-        false,
-        'Invalid metadata JSON.'
-    );
+    coursemigrator_response(false, 'Invalid metadata JSON.');
 }
-
 
 // =========================================================
 // Validate hierarchy
@@ -251,6 +222,56 @@ if (is_array($sourcemetadata)) {
     }
 }
 
+$sftpkey = null;
+$sftprequesthash = null;
+$stagedcopy = null;
+if ($usesftp) {
+    $transferid = $transfer['id'] ?? null;
+    if (!is_string($transferid) || !preg_match('/\A[a-f0-9]{32}\z/', $transferid)) {
+        http_response_code(400);
+        coursemigrator_response(false, 'Invalid SFTP transfer ID.');
+    }
+    $sftpkey = hash('sha256', $sourceurl . ':' . $transferid);
+    $sftprequesthash = hash('sha256', $rawmetadata);
+    $factory = \core\lock\lock_config::get_lock_factory('local_coursemigrator');
+    $lock = $factory->get_lock($sftpkey, 2);
+    if (!$lock) {
+        http_response_code(409);
+        coursemigrator_response(false, 'This SFTP transfer is already being processed.');
+    }
+    register_shutdown_function(static function () use ($lock): void {
+        $lock->release();
+    });
+
+    $existing = $DB->get_record('course_migrator_receiver', ['sftp_transfer_key' => $sftpkey]);
+    if ($existing) {
+        if ($existing->sftp_request_hash !== $sftprequesthash) {
+            http_response_code(409);
+            coursemigrator_response(false, 'This SFTP transfer ID already has different metadata.');
+        }
+        if (!empty($existing->sftp_response_json)) {
+            if (!$DB->record_exists('course', ['id' => $existing->destination_course_id])) {
+                http_response_code(409);
+                coursemigrator_response(false, 'The course restored by this transfer no longer exists.');
+            }
+            echo $existing->sftp_response_json;
+            exit;
+        }
+        http_response_code(409);
+        coursemigrator_response(false, 'This SFTP transfer has a previous restore attempt. Check the Destination report.');
+    }
+
+    try {
+        $stagedcopy = \local_coursemigrator\sftp_inbox::verified_copy($origin['directory'] ?? '', $transfer);
+    } catch (InvalidArgumentException $e) {
+        http_response_code(422);
+        coursemigrator_response(false, $e->getMessage());
+    } catch (RuntimeException $e) {
+        http_response_code(500);
+        coursemigrator_response(false, $e->getMessage());
+    }
+}
+
 $migrationid = $DB->insert_record('course_migrator_receiver', [
     'source_moodle_url' => $source_moodle_url,
     'source_course_id' => $source_course_id,
@@ -261,7 +282,9 @@ $migrationid = $DB->insert_record('course_migrator_receiver', [
     'batch' => $batch,
     'semester' => $semester,
     'specialization' => $specialization,
-    'source_metadata_json' => $sourcemetadatajson, 
+    'source_metadata_json' => $sourcemetadatajson,
+    'sftp_transfer_key' => $sftpkey,
+    'sftp_request_hash' => $sftprequesthash,
     'restore_status' => 'pending',
     'created_at' => time(),
     'updated_at' => time(),
@@ -376,9 +399,7 @@ if (!is_writable($incomingdir)) {
 // Save MBZ
 // =========================================================
 
-$filename = clean_filename(
-    basename($mbz['name'])
-);
+$filename = $usesftp ? $sftpkey . '.mbz' : clean_filename(basename($mbz['name']));
 
 
 if (
@@ -398,10 +419,10 @@ $filepath = $incomingdir .
     $filename;
 
 
-if (!move_uploaded_file(
-    $mbz['tmp_name'],
-    $filepath
-)) {
+$saved = $usesftp
+    ? !file_exists($filepath) && rename($stagedcopy, $filepath)
+    : move_uploaded_file($mbz['tmp_name'], $filepath);
+if (!$saved) {
 
     http_response_code(500);
 
@@ -960,52 +981,57 @@ try {
     
     
 
-    coursemigrator_response(
-        true,
-        $metadataverification
+    $responsemessage = $metadataverification
             ? 'Course restored successfully and all metadata counts match.'
-            : 'Course restored, but metadata verification failed. Origin cleanup must not proceed.',
-        [
-            'logs' => $logs,
-            
-            'courseid' => $newcourseid,
+            : 'Course restored, but metadata verification failed. Origin cleanup must not proceed.';
+    $responsedata = [
+        'logs' => $logs,
 
-            'course' => [
-                'fullname' => $coursefullname,
-                'shortname' => $courseshortname
-            ],
-            
-            'verification' => [
+        'courseid' => $newcourseid,
+
+        'course' => [
+            'fullname' => $coursefullname,
+            'shortname' => $courseshortname
+        ],
+
+        'verification' => [
+            'success' => $metadataverification,
+            'restore_completed' => true,
+            'course_exists' => true,
+            'courseid' => $destination_course->id,
+            'metadata_verification' => [
                 'success' => $metadataverification,
-                'restore_completed' => true,
-                'course_exists' => true,
-                'courseid' => $destination_course->id,
-                'metadata_verification' => [
-                    'success' => $metadataverification,
-                    'message' => $metadataverification
-                        ? 'All seven metadata counts match.'
-                        : 'One or more metadata counts differ or are invalid.',
-                    'comparison' => $metadatacomparison,
-                ],
+                'message' => $metadataverification
+                    ? 'All seven metadata counts match.'
+                    : 'One or more metadata counts differ or are invalid.',
+                'comparison' => $metadatacomparison,
             ],
+        ],
 
-            'hierarchy' => [
-                'institute' => $institute,
-                'program' => $program,
-                'batch' => $batch,
-                'semester' => $semester,
-                'specialization' => $specialization
-            ],
+        'hierarchy' => [
+            'institute' => $institute,
+            'program' => $program,
+            'batch' => $batch,
+            'semester' => $semester,
+            'specialization' => $specialization
+        ],
 
-            'categoryid' => $target_category->id,
+        'categoryid' => $target_category->id,
 
-            'mbz' => [
-                'filename' => $filename,
-                'size' => filesize($filepath)
-            ],
-            
-        ]
-    );
+        'mbz' => [
+            'filename' => $filename,
+            'size' => filesize($filepath)
+        ],
+    ];
+    if ($usesftp) {
+        $responsedata['transfer_id'] = $transferid;
+        $DB->set_field('course_migrator_receiver', 'sftp_response_json', json_encode([
+            'success' => true,
+            'message' => $responsemessage,
+            'data' => $responsedata,
+        ], JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE), ['id' => $migrationid]);
+    }
+    coursemigrator_response(true, $responsemessage, $responsedata);
 
 
 } catch (Throwable $e) {

@@ -25,3 +25,5 @@ Use the **Destination filesystem path** here. The path visible to the SFTP accou
 4. Destination echoes the transfer ID as `data.transfer_id`. A repeat of the same completed request returns the saved result when the restored course still exists. A previous incomplete attempt returns a conflict for manual review. Check the migration report before retrying with a new transfer ID.
 
 Set a staging retention policy for abandoned uploads and verified backups still in the SFTP inbox. Allow disk space for the upload, private verification copy, archive and restore workspace. Restore still happens in the HTTPS request, so the gateway and PHP timeouts must allow it to finish.
+
+Origin recovery uses authenticated POST requests to `/local/coursemigrator/status.php`. The endpoint identifies an existing receipt by the configured Origin URL, source course ID, and transfer ID or legacy filename. It returns a verified course only when the receipt is complete, the destination course exists, and the saved seven metadata counts match. The status endpoint never uploads or restores a course.

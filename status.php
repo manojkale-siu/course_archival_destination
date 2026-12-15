@@ -1,0 +1,70 @@
+<?php
+// Read-only reconciliation endpoint for authenticated Origins.
+
+require_once(__DIR__ . '/../../config.php');
+
+header('Content-Type: application/json; charset=utf-8');
+header('Cache-Control: no-store');
+
+/** Respond with a reconciliation state without triggering a restore. */
+function coursemigrator_status_response(string $state, int $code = 200, array $data = []): void {
+    http_response_code($code);
+    echo json_encode(['state' => $state] + $data, JSON_INVALID_UTF8_SUBSTITUTE);
+    exit;
+}
+
+if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
+    coursemigrator_status_response('invalid_method', 405);
+}
+$url = rtrim(required_param('source_url', PARAM_RAW_TRIMMED), '/');
+$origin = $CFG->local_coursemigrator_sftp_origins[$url] ?? [];
+$expected = $origin['token'] ?? '';
+$token = $_SERVER['HTTP_X_COURSE_MIGRATOR_TOKEN'] ?? '';
+if (!is_string($expected) || $expected === '' || !hash_equals($expected, $token)) {
+    coursemigrator_status_response('unauthorized', 401);
+}
+
+$courseid = required_param('source_course_id', PARAM_INT);
+$transferid = optional_param('transfer_id', '', PARAM_RAW_TRIMMED);
+$filename = optional_param('filename', '', PARAM_RAW_TRIMMED);
+if ($courseid < 2 || ($transferid !== '' && !preg_match('/\A[a-f0-9]{32}\z/', $transferid))
+        || ($transferid === '' && $filename === '')) {
+    coursemigrator_status_response('invalid_identity', 400);
+}
+$params = ['source_moodle_url' => $url, 'source_course_id' => $courseid];
+if ($transferid !== '') {
+    $params['sftp_transfer_key'] = hash('sha256', $url . ':' . $transferid);
+} else {
+    $params['mbz_filename'] = $filename;
+}
+$records = $DB->get_records('course_migrator_receiver', $params, 'id DESC', '*', 0, 2);
+if (!$records) {
+    coursemigrator_status_response('not_found');
+}
+if (count($records) !== 1) {
+    coursemigrator_status_response('ambiguous');
+}
+$record = reset($records);
+if ($record->restore_status !== 'success') {
+    coursemigrator_status_response($record->restore_status === 'pending' ? 'pending' : 'failed');
+}
+$course = $DB->get_record('course', ['id' => (int)$record->destination_course_id], 'id,fullname,shortname');
+if (!$course || empty($record->mbz_filename)) {
+    coursemigrator_status_response('unverified');
+}
+$source = json_decode((string)$record->source_metadata_json, true);
+$destination = json_decode((string)$record->destination_metadata_json, true);
+$keys = ['enrolled_users', 'course_files', 'students_private_files', 'activities',
+    'attendance_activities', 'attendance_sessions', 'feedback_activities'];
+foreach ($keys as $key) {
+    $left = filter_var($source[$key] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 0]]);
+    $right = filter_var($destination[$key] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 0]]);
+    if ($left === false || $left !== $right) {
+        coursemigrator_status_response('unverified');
+    }
+}
+
+coursemigrator_status_response('verified', 200, [
+    'course' => $course,
+    'source_counts' => $source,
+]);

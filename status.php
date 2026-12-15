@@ -31,7 +31,8 @@ if ($courseid < 2 || ($transferid !== '' && !preg_match('/\A[a-f0-9]{32}\z/', $t
         || ($transferid === '' && $filename === '')) {
     coursemigrator_status_response('invalid_identity', 400);
 }
-$params = ['source_moodle_url' => $url, 'source_course_id' => $courseid];
+$source = ['source_moodle_url' => $url, 'source_course_id' => $courseid];
+$params = $source;
 if ($transferid !== '') {
     $params['sftp_transfer_key'] = hash('sha256', $url . ':' . $transferid);
 } else {
@@ -39,25 +40,30 @@ if ($transferid !== '') {
 }
 $records = $DB->get_records('course_migrator_receiver', $params, 'id DESC', '*', 0, 2);
 if (!$records) {
-    coursemigrator_status_response('not_found');
+    $other = $DB->record_exists('course_migrator_receiver', $source + ['restore_status' => 'success']);
+    coursemigrator_status_response($other ? 'different_backup' : 'not_found');
 }
 if (count($records) !== 1) {
     coursemigrator_status_response('ambiguous');
 }
 $record = reset($records);
 if ($record->restore_status !== 'success') {
-    coursemigrator_status_response($record->restore_status === 'pending' ? 'pending' : 'failed');
+    if ($record->restore_status === 'pending') {
+        coursemigrator_status_response('pending');
+    }
+    $other = $DB->record_exists('course_migrator_receiver', $source + ['restore_status' => 'success']);
+    coursemigrator_status_response($other ? 'different_backup' : 'failed');
 }
 $course = $DB->get_record('course', ['id' => (int)$record->destination_course_id], 'id,fullname,shortname');
 if (!$course || empty($record->mbz_filename)) {
     coursemigrator_status_response('unverified');
 }
-$source = json_decode((string)$record->source_metadata_json, true);
+$sourcecounts = json_decode((string)$record->source_metadata_json, true);
 $destination = json_decode((string)$record->destination_metadata_json, true);
 $keys = ['enrolled_users', 'course_files', 'students_private_files', 'activities',
     'attendance_activities', 'attendance_sessions', 'feedback_activities'];
 foreach ($keys as $key) {
-    $left = filter_var($source[$key] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 0]]);
+    $left = filter_var($sourcecounts[$key] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 0]]);
     $right = filter_var($destination[$key] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 0]]);
     if ($left === false || $left !== $right) {
         coursemigrator_status_response('unverified');
@@ -66,5 +72,5 @@ foreach ($keys as $key) {
 
 coursemigrator_status_response('verified', 200, [
     'course' => $course,
-    'source_counts' => $source,
+    'source_counts' => $sourcecounts,
 ]);

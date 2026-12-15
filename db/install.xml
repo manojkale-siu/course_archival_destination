@@ -11,36 +11,36 @@
 
                 <FIELD NAME="id" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="true"/>
 
-                <FIELD NAME="source_moodle_url" TYPE="char" LENGTH="255" NOTNULL="true"/>
-                <FIELD NAME="source_course_id" TYPE="int" LENGTH="10" NOTNULL="true"/>
-                <FIELD NAME="source_course_fullname" TYPE="char" LENGTH="255" NOTNULL="true"/>
-                <FIELD NAME="source_course_shortname" TYPE="char" LENGTH="255" NOTNULL="true"/>
+                <FIELD NAME="source_moodle_url" TYPE="char" LENGTH="255" NOTNULL="true" SEQUENCE="false"/>
+                <FIELD NAME="source_course_id" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="false"/>
+                <FIELD NAME="source_course_fullname" TYPE="char" LENGTH="255" NOTNULL="true" SEQUENCE="false"/>
+                <FIELD NAME="source_course_shortname" TYPE="char" LENGTH="255" NOTNULL="true" SEQUENCE="false"/>
 
-                <FIELD NAME="destination_course_id" TYPE="int" LENGTH="10" NOTNULL="false"/>
-                <FIELD NAME="destination_course_fullname" TYPE="char" LENGTH="255" NOTNULL="false"/>
-                <FIELD NAME="destination_course_shortname" TYPE="char" LENGTH="255" NOTNULL="false"/>
+                <FIELD NAME="destination_course_id" TYPE="int" LENGTH="10" NOTNULL="false" SEQUENCE="false"/>
+                <FIELD NAME="destination_course_fullname" TYPE="char" LENGTH="255" NOTNULL="false" SEQUENCE="false"/>
+                <FIELD NAME="destination_course_shortname" TYPE="char" LENGTH="255" NOTNULL="false" SEQUENCE="false"/>
 
-                <FIELD NAME="institute" TYPE="char" LENGTH="255" NOTNULL="false"/>
-                <FIELD NAME="program" TYPE="char" LENGTH="255" NOTNULL="false"/>
-                <FIELD NAME="batch" TYPE="char" LENGTH="255" NOTNULL="false"/>
-                <FIELD NAME="semester" TYPE="char" LENGTH="255" NOTNULL="false"/>
-                <FIELD NAME="specialization" TYPE="char" LENGTH="255" NOTNULL="false"/>
+                <FIELD NAME="institute" TYPE="char" LENGTH="255" NOTNULL="false" SEQUENCE="false"/>
+                <FIELD NAME="program" TYPE="char" LENGTH="255" NOTNULL="false" SEQUENCE="false"/>
+                <FIELD NAME="batch" TYPE="char" LENGTH="255" NOTNULL="false" SEQUENCE="false"/>
+                <FIELD NAME="semester" TYPE="char" LENGTH="255" NOTNULL="false" SEQUENCE="false"/>
+                <FIELD NAME="specialization" TYPE="char" LENGTH="255" NOTNULL="false" SEQUENCE="false"/>
 
-                <FIELD NAME="mbz_filename" TYPE="char" LENGTH="255" NOTNULL="false"/>
+                <FIELD NAME="mbz_filename" TYPE="char" LENGTH="255" NOTNULL="false" SEQUENCE="false"/>
                 
-                <FIELD NAME="source_metadata_json" TYPE="text" NOTNULL="false"/>
-                <FIELD NAME="destination_metadata_json" TYPE="text" NOTNULL="false"/>
+                <FIELD NAME="source_metadata_json" TYPE="text" NOTNULL="false" SEQUENCE="false"/>
+                <FIELD NAME="destination_metadata_json" TYPE="text" NOTNULL="false" SEQUENCE="false"/>
 
-                <FIELD NAME="restore_status" TYPE="char" LENGTH="20" NOTNULL="true" DEFAULT="pending"/>
-                <FIELD NAME="restore_message" TYPE="text" NOTNULL="false"/>
-                <FIELD NAME="restore_logs" TYPE="text" NOTNULL="false"/>
+                <FIELD NAME="restore_status" TYPE="char" LENGTH="20" NOTNULL="true" DEFAULT="pending" SEQUENCE="false"/>
+                <FIELD NAME="restore_message" TYPE="text" NOTNULL="false" SEQUENCE="false"/>
+                <FIELD NAME="restore_logs" TYPE="text" NOTNULL="false" SEQUENCE="false"/>
 
-                <FIELD NAME="created_at" TYPE="int" LENGTH="10" NOTNULL="true"/>
-                <FIELD NAME="updated_at" TYPE="int" LENGTH="10" NOTNULL="true"/>
+                <FIELD NAME="created_at" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="false"/>
+                <FIELD NAME="updated_at" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="false"/>
 
-                <FIELD NAME="sftp_transfer_key" TYPE="char" LENGTH="64" NOTNULL="false"/>
-                <FIELD NAME="sftp_request_hash" TYPE="char" LENGTH="64" NOTNULL="false"/>
-                <FIELD NAME="sftp_response_json" TYPE="text" NOTNULL="false"/>
+                <FIELD NAME="sftp_transfer_key" TYPE="char" LENGTH="64" NOTNULL="false" SEQUENCE="false"/>
+                <FIELD NAME="sftp_request_hash" TYPE="char" LENGTH="64" NOTNULL="false" SEQUENCE="false"/>
+                <FIELD NAME="sftp_response_json" TYPE="text" NOTNULL="false" SEQUENCE="false"/>
             </FIELDS>
 
             <KEYS>

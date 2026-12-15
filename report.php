@@ -378,6 +378,17 @@ function receiver_status_badge(?string $status): string
 // =========================================================
 
 $baseurl = new moodle_url('/local/coursemigrator/report.php');
+$filterparams = [
+    'search' => $search,
+    'institute' => $institute,
+    'program' => $program,
+    'batch' => $batch,
+    'semester' => $semester,
+    'specialization' => $specialization,
+];
+$pagingurl = new moodle_url($baseurl, array_filter($filterparams, static function ($value) {
+    return $value !== '';
+}));
 
 $PAGE->requires->css( new moodle_url('https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/css/bootstrap.min.css') );
 
@@ -970,7 +981,7 @@ echo $OUTPUT->header();
                     $totalrecords,
                     $page,
                     $perpage,
-                    $baseurl,
+                    $pagingurl,
                     'page'
                 );
 

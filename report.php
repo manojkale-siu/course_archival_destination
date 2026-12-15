@@ -53,6 +53,7 @@ $program = optional_param('program', '', PARAM_RAW_TRIMMED);
 $batch = optional_param('batch', '', PARAM_RAW_TRIMMED);
 $semester = optional_param('semester', '', PARAM_RAW_TRIMMED);
 $specialization = optional_param('specialization', '', PARAM_RAW_TRIMMED);
+$errorsonly = optional_param('errorsonly', 0, PARAM_BOOL);
 
 
 // =========================================================
@@ -136,6 +137,12 @@ if ($specialization !== '') {
     $params['specialization'] = $specialization;
 }
 
+
+if ($errorsonly) {
+    $where[] = 'r.restore_status IN (:failedstatus, :errorstatus)';
+    $params['failedstatus'] = 'failed';
+    $params['errorstatus'] = 'error';
+}
 
 $where_sql = '';
 
@@ -352,6 +359,7 @@ function receiver_status_badge(?string $status): string
             break;
 
         case 'failed':
+        case 'error':
             $class = 'badge bg-danger';
             break;
 
@@ -385,6 +393,7 @@ $filterparams = [
     'batch' => $batch,
     'semester' => $semester,
     'specialization' => $specialization,
+    'errorsonly' => $errorsonly ? 1 : '',
 ];
 $pagingurl = new moodle_url($baseurl, array_filter($filterparams, static function ($value) {
     return $value !== '';
@@ -654,6 +663,12 @@ echo $OUTPUT->header();
 
                 </div>
             
+                <div class="form-check mt-3">
+                    <input type="checkbox" class="form-check-input" id="errorsonly" name="errorsonly" value="1"
+                        <?= $errorsonly ? 'checked' : '' ?>>
+                    <label class="form-check-label" for="errorsonly">Show errors only</label>
+                </div>
+
                 <!-- Buttons -->
                 <div class="d-flex justify-content-end gap-2 mt-3">
                     

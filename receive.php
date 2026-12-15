@@ -708,6 +708,9 @@ try {
     
     // Configure restore settings.
     $restoreplan = $restorecontroller->get_plan();
+    if ($usesftp && $restoreplan->setting_exists('course_shortname')) {
+        $restoreplan->get_setting('course_shortname')->set_value($courseshortname);
+    }
     
     if ($restoreplan->setting_exists('users')) {
         $restoreplan->get_setting('users')->set_value(true);
@@ -968,7 +971,7 @@ try {
     
         'destination_course_id' => $newcourseid,
         'destination_course_fullname' => $coursefullname,
-        'destination_course_shortname' => $courseshortname,
+        'destination_course_shortname' => $destination_course->shortname,
     
         'mbz_filename' => $filename,
     

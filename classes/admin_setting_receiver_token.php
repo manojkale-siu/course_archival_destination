@@ -5,7 +5,7 @@ namespace local_coursemigrator;
 
 defined('MOODLE_INTERNAL') || die();
 
-class admin_setting_receiver_token extends \admin_setting_configpasswordunmask {
+final class admin_setting_receiver_token extends \admin_setting_configpasswordunmask {
     public function get_setting() {
         $stored = parent::get_setting();
         if ($stored === null || $stored === '') {

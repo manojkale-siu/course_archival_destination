@@ -78,7 +78,7 @@ $mbz = null;
 if ($usesftp) {
     $sourceurl = $metadata['source']['moodle_url'] ?? '';
     $sourceurl = is_string($sourceurl) ? rtrim(trim($sourceurl), '/') : '';
-    $origin = \local_coursemigrator\receiver_config::origin($sourceurl);
+    $origin = $CFG->local_coursemigrator_sftp_origins[$sourceurl] ?? [];
     $origintoken = $origin['token'] ?? '';
     if (!$sourceurl || !is_string($origintoken) || $origintoken === '' || !is_string($token)
             || !hash_equals($origintoken, $token)) {
@@ -241,8 +241,7 @@ if ($usesftp) {
     $sftpkey = hash('sha256', $sourceurl . ':' . $transferid);
     $sftprequesthash = hash('sha256', $rawmetadata);
     $factory = \core\lock\lock_config::get_lock_factory('local_coursemigrator');
-    $wait = max(0, (int)\local_coursemigrator\receiver_config::value('sftplockwait', 2));
-    $lock = $factory->get_lock($sftpkey, $wait);
+    $lock = $factory->get_lock($sftpkey, 2);
     if (!$lock) {
         http_response_code(409);
         coursemigrator_response(false, 'This SFTP transfer is already being processed.');
@@ -307,7 +306,20 @@ $migrationid = $DB->insert_record('course_migrator_receiver', [
 // Outside moodledata and public_html.
 // =========================================================
 
-$baseDir = \local_coursemigrator\receiver_config::archive();
+// $baseincomingdir = dirname($CFG->dirroot) . DIRECTORY_SEPARATOR . 'SIT_P';
+
+// =========================================================
+// Create external Course Migrator directory structure
+// =========================================================
+
+$baseDir = '/data/coursemigrator';
+
+// $baseDir = '/var/www/coursemigrator';
+
+// error_log('[Course Migrator] Base directory: ' . $baseDir);
+// error_log('[Course Migrator] Base exists: ' . (is_dir($baseDir) ? 'YES' : 'NO'));
+// error_log('[Course Migrator] Base writable: ' . (is_writable($baseDir) ? 'YES' : 'NO'));
+// error_log('[Course Migrator] Moodle dirroot: ' . $CFG->dirroot);
 
 $incomingdir = $baseDir . DIRECTORY_SEPARATOR .
     coursemigrator_folder_name($institute);
@@ -336,7 +348,7 @@ if ($specialization !== '') {
 
 // Create the complete directory structure.
 if (!is_dir($incomingdir)) {
-    if (!mkdir($incomingdir, \local_coursemigrator\receiver_config::directory_mode(), true) && !is_dir($incomingdir)) {
+    if (!mkdir($incomingdir, 0755, true) && !is_dir($incomingdir)) {
         error_log(
             'Course Migrator: Failed to create directory: ' .
             $incomingdir
@@ -493,7 +505,7 @@ function coursemigrator_get_or_create_category(
 
     $categorydata->name = $name;
     $categorydata->parent = $parentid;
-    $categorydata->visible = (int)\local_coursemigrator\receiver_config::value('categoryvisible', 1);
+    $categorydata->visible = 1;
 
 
     $category = core_course_category::create(
@@ -707,7 +719,19 @@ try {
         $restoreplan->get_setting('course_shortname')->set_value($courseshortname);
     }
     
-    \local_coursemigrator\receiver_config::configure_restore($restoreplan);
+    if ($restoreplan->setting_exists('users')) {
+        $restoreplan->get_setting('users')->set_value(true);
+    }
+
+    if ($restoreplan->setting_exists('role_assignments')) {
+        $restoreplan->get_setting('role_assignments')->set_value(true);
+    }
+
+    if ($restoreplan->setting_exists('enrolments')) {
+        $restoreplan->get_setting('enrolments')->set_value(
+            backup::ENROL_NEVER
+        );
+    }
     
     $logs[] = 'Restore users setting before precheck: ' . ($restoreplan->get_setting('users')->get_value() ? 'YES' : 'NO');
 

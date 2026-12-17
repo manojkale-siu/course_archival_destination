@@ -23,7 +23,7 @@ final class sftp_inbox {
             throw new \InvalidArgumentException('Invalid SFTP transfer ID, size, or SHA-256.');
         }
 
-        $inbox = $directory === '' ? false : realpath($directory);
+        $inbox = realpath($directory);
         if ($inbox === false || !is_dir($inbox)) {
             throw new \RuntimeException('The configured SFTP inbox is unavailable.');
         }

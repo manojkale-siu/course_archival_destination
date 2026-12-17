@@ -62,7 +62,7 @@ function coursemigrator_restore_get_category(
     $created = core_course_category::create((object)[
         'name' => $name,
         'parent' => $parentid,
-        'visible' => (int)\local_coursemigrator\receiver_config::value('categoryvisible', 1),
+        'visible' => 1,
     ]);
 
     return $DB->get_record(
@@ -142,22 +142,20 @@ try {
         );
     }
 
-    $relativepath = coursemigrator_restore_folder_name($institute)
+    // Locate the retained MBZ outside public_html.
+    $filepath = dirname($CFG->dirroot)
+        . DIRECTORY_SEPARATOR . 'coursemigrator'
+        . DIRECTORY_SEPARATOR . coursemigrator_restore_folder_name($institute)
         . DIRECTORY_SEPARATOR . coursemigrator_restore_folder_name($program);
 
     foreach ([$batch, $semester, $specialization] as $level) {
         if ($level !== '') {
-            $relativepath .= DIRECTORY_SEPARATOR
+            $filepath .= DIRECTORY_SEPARATOR
                 . coursemigrator_restore_folder_name($level);
         }
     }
 
-    $relativepath .= DIRECTORY_SEPARATOR . $filename;
-    $filepath = \local_coursemigrator\receiver_config::archive() . DIRECTORY_SEPARATOR . $relativepath;
-    $legacy = \local_coursemigrator\receiver_config::value('legacyarchivedirectory', dirname($CFG->dirroot) . '/coursemigrator');
-    if (!is_file($filepath) && $legacy !== '') {
-        $filepath = rtrim($legacy, '/\\') . DIRECTORY_SEPARATOR . $relativepath;
-    }
+    $filepath .= DIRECTORY_SEPARATOR . $filename;
 
     if (!is_file($filepath) || !is_readable($filepath)) {
         throw new moodle_exception(
@@ -244,7 +242,18 @@ try {
 
     $plan = $controller->get_plan();
 
-    \local_coursemigrator\receiver_config::configure_restore($plan);
+    if ($plan->setting_exists('users')) {
+        $plan->get_setting('users')->set_value(true);
+    }
+
+    if ($plan->setting_exists('role_assignments')) {
+        $plan->get_setting('role_assignments')->set_value(true);
+    }
+
+    // Keep the existing receiver's enrolment policy.
+    if ($plan->setting_exists('enrolments')) {
+        $plan->get_setting('enrolments')->set_value(backup::ENROL_NEVER);
+    }
 
     $controller->execute_precheck();
     $controller->execute_plan();

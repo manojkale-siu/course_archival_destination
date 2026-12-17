@@ -44,7 +44,28 @@ try {
     /*
      * These are the settings required for our migration backup.
      */
-    $settings = \local_coursemigrator\receiver_config::backup_options();
+    $settings = [
+        'users' => true,
+        'anonymize' => false,
+        'role_assignments' => true,
+        'activities' => true,
+        'blocks' => true,
+        'files' => true,
+        'filters' => true,
+        'comments' => true,
+        'badges' => true,
+        'calendarevents' => true,
+        'userscompletion' => true,
+        'logs' => true,
+        'grade_histories' => true,
+        'questionbank' => true,
+        'groups' => true,
+        'competencies' => true,
+        'customfield' => true,
+        'contentbankcontent' => true,
+        'xapistate' => true,
+        'legacyfiles' => true,
+    ];
 
     /*
      * Force the required settings.
@@ -226,7 +247,28 @@ try {
 
         'files_included' => (bool)$bc->get_include_files(),
 
-        'backup_settings' => $settings,
+        'backup_settings' => [
+            'users' => true,
+            'anonymize' => false,
+            'role_assignments' => true,
+            'activities' => true,
+            'blocks' => true,
+            'files' => true,
+            'filters' => true,
+            'comments' => true,
+            'badges' => true,
+            'calendarevents' => true,
+            'userscompletion' => true,
+            'logs' => true,
+            'grade_histories' => true,
+            'questionbank' => true,
+            'groups' => true,
+            'competencies' => true,
+            'customfield' => true,
+            'contentbankcontent' => true,
+            'xapistate' => true,
+            'legacyfiles' => true,
+        ],
         
         'metadata' => [
             'source' => [

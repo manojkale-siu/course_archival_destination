@@ -2,6 +2,10 @@
 
 The receiver accepts two transports at `/local/coursemigrator/receive.php`. Existing Origins can continue to POST the multipart `mbz` and `metadata` fields with their current receiver token. SFTP-enabled Origins upload the backup to the server's SSH/SFTP service and POST only the metadata.
 
+## Configure authentication for older Origins
+
+Before upgrading, retrieve the current shared token from the previous working Destination deployment or one of the older Origins. After the Moodle upgrade, open **Site administration → Plugins → Local plugins → Course Migrator Receiver** and save it under **Legacy Origin authentication token**. Moodle stores the token encrypted. Older Origins can keep their current configuration when the token matches. The legacy receiver returns HTTP 503 until the setting is populated. The per-Origin SFTP tokens below also authenticate the status endpoint.
+
 ## Enable SFTP for a pilot Origin
 
 After upgrading this plugin in Moodle, add a mapping in the Destination Moodle `config.php` before its `lib/setup.php` include. The key is the exact Origin Moodle base URL without a trailing slash. Configure the same token on that Origin's plugin settings page. Keep tokens out of Git and use a distinct token and inbox for each Origin.

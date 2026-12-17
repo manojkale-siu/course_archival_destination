@@ -1,6 +1,9 @@
 <?php
 
 $string['pluginname'] = 'Course Migrator Receiver';
+$string['receivetoken'] = 'Legacy Origin authentication token';
+$string['receivetoken_desc'] = 'Enter the shared token already used by older Origins for multipart uploads. Moodle stores it encrypted. Individual SFTP Origin tokens are configured separately on Destination.';
+$string['invalidreceivetoken'] = 'Enter a token without line breaks or clear this setting to disable legacy uploads.';
 $string['coursemigrator'] = 'Course Migrator';
 $string['program'] = 'Program';
 $string['batch'] = 'Batch';

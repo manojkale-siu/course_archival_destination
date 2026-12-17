@@ -7,9 +7,6 @@ require_once(__DIR__ . '/metadata.php');
 
 header('Content-Type: application/json');
 
-$receive_token = 'AUTH TOEKN FOR COMMUNIATION BETWEEN TO SERVERS';
-
-
 // =========================================================
 // Helper: Return JSON and stop execution.
 // =========================================================
@@ -93,6 +90,16 @@ if ($usesftp) {
         coursemigrator_response(false, 'Specify a valid SFTP transfer without a multipart MBZ.');
     }
 } else {
+    try {
+        $storedtoken = (string)get_config('local_coursemigrator', 'receivetoken');
+        $receive_token = $storedtoken === '' ? '' : \core\encryption::decrypt($storedtoken);
+    } catch (\moodle_exception $e) {
+        $receive_token = '';
+    }
+    if ($receive_token === '') {
+        http_response_code(503);
+        coursemigrator_response(false, 'Legacy receiver authentication is unavailable. Check Destination plugin settings.');
+    }
     if (!is_string($token) || !hash_equals($receive_token, $token)) {
         http_response_code(401);
         coursemigrator_response(false, 'Invalid authentication token.');

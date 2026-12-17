@@ -60,7 +60,7 @@ $errorsonly = optional_param('errorsonly', 0, PARAM_BOOL);
 // Pagination
 // =========================================================
 
-$perpage = 10;
+$perpage = max(1, (int)\local_coursemigrator\receiver_config::value('reportpagesize', 10));
 
 $page = optional_param('page', 0, PARAM_INT);
 
@@ -157,11 +157,11 @@ if (!empty($where)) {
 $download = optional_param('download', 0, PARAM_BOOL);
 
 if ($download) {
-    $batchsize = 500;
+    $batchsize = max(1, (int)\local_coursemigrator\receiver_config::value('exportbatchsize', 500));
     $offset = 0;
 
     \core\session\manager::write_close();
-    set_time_limit(0);
+    set_time_limit(max(0, (int)\local_coursemigrator\receiver_config::value('exporttimeout', 0)));
 
     $filename = 'course_archival_destination_report_' .
         date('Y-m-d_H-i-s') . '.csv';
@@ -399,7 +399,10 @@ $pagingurl = new moodle_url($baseurl, array_filter($filterparams, static functio
     return $value !== '';
 }));
 
-$PAGE->requires->css( new moodle_url('https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/css/bootstrap.min.css') );
+$stylesheet = \local_coursemigrator\receiver_config::value('reportstylesheet', \local_coursemigrator\receiver_config::BOOTSTRAP);
+if ($stylesheet !== '') {
+    $PAGE->requires->css(new moodle_url($stylesheet));
+}
 
 echo $OUTPUT->header();
 

@@ -8,7 +8,13 @@ Before upgrading, retrieve the current shared token from the previous working De
 
 ## Enable SFTP for a pilot Origin
 
-After upgrading this plugin in Moodle, add a mapping in the Destination Moodle `config.php` before its `lib/setup.php` include. The key is the exact Origin Moodle base URL without a trailing slash. Configure the same token on that Origin's plugin settings page. Keep tokens out of Git and use a distinct token and inbox for each Origin.
+After upgrading, open **Plugins overview → Course Migrator Receiver → Settings** and enter the Origin mapping in **SFTP Origins**. The key is the exact Origin Moodle base URL without a trailing slash. Set the same token in the Origin plugin settings. Keep tokens out of Git and use a distinct token and inbox for each Origin.
+
+```json
+{"https://origin.example.edu":{"token":"ENTER_TOKEN","directory":"/data/temp"}}
+```
+
+The settings page encrypts the saved mapping. Sites with an existing server-side mapping can keep it as a fallback. The setting overrides config.php for the same Origin URL. The legacy layout is:
 
 ```php
 $CFG->local_coursemigrator_sftp_origins = [
@@ -20,6 +26,8 @@ $CFG->local_coursemigrator_sftp_origins = [
 ```
 
 Use the **Destination filesystem path** here. The path visible to the SFTP account may differ if it is chrooted. The Origin SFTP account must be able to upload and rename files in its inbox. The Destination PHP worker needs to read those files and write to Moodle's temporary storage and the existing archive directory. Keep inboxes outside the web root and isolate the accounts from each other. The receiver does not need phpseclib because SSH handles inbound file transfers.
+
+The settings page also controls archive paths and permissions, the transfer lock wait, report and CSV options, category visibility, and backup and restore options. The receiver and manual restore use the same primary archive path. Manual restore can also look in the previous archive directory.
 
 ## Transfer and verification
 

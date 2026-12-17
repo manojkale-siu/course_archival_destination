@@ -17,7 +17,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
     coursemigrator_status_response('invalid_method', 405);
 }
 $url = rtrim(required_param('source_url', PARAM_RAW_TRIMMED), '/');
-$origin = $CFG->local_coursemigrator_sftp_origins[$url] ?? [];
+$origin = \local_coursemigrator\receiver_config::origin($url);
 $expected = $origin['token'] ?? '';
 $token = $_SERVER['HTTP_X_COURSE_MIGRATOR_TOKEN'] ?? '';
 if (!is_string($expected) || $expected === '' || !hash_equals($expected, $token)) {

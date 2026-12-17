@@ -16,18 +16,20 @@ function coursemigrator_status_response(string $state, int $code = 200, array $d
 if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
     coursemigrator_status_response('invalid_method', 405);
 }
-$url = rtrim(required_param('source_url', PARAM_RAW_TRIMMED), '/');
-$origin = $CFG->local_coursemigrator_sftp_origins[$url] ?? [];
-$expected = $origin['token'] ?? '';
+$expected = \local_coursemigrator\receiver_token::configured();
+if ($expected === '') {
+    coursemigrator_status_response('receiver_authentication_unavailable', 503);
+}
 $token = $_SERVER['HTTP_X_COURSE_MIGRATOR_TOKEN'] ?? '';
-if (!is_string($expected) || $expected === '' || !hash_equals($expected, $token)) {
+if (!is_string($token) || !hash_equals($expected, $token)) {
     coursemigrator_status_response('unauthorized', 401);
 }
 
+$url = rtrim(required_param('source_url', PARAM_RAW_TRIMMED), '/');
 $courseid = required_param('source_course_id', PARAM_INT);
 $transferid = optional_param('transfer_id', '', PARAM_RAW_TRIMMED);
 $filename = optional_param('filename', '', PARAM_RAW_TRIMMED);
-if ($courseid < 2 || ($transferid !== '' && !preg_match('/\A[a-f0-9]{32}\z/', $transferid))
+if ($url === '' || $courseid < 2 || ($transferid !== '' && !preg_match('/\A[a-f0-9]{32}\z/', $transferid))
         || ($transferid === '' && $filename === '')) {
     coursemigrator_status_response('invalid_identity', 400);
 }

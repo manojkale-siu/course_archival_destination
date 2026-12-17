@@ -2,26 +2,11 @@
 
 The receiver accepts two transports at `/local/coursemigrator/receive.php`. Existing Origins can continue to POST the multipart `mbz` and `metadata` fields with their current receiver token. SFTP-enabled Origins upload the backup to the server's SSH/SFTP service and POST only the metadata.
 
-## Configure authentication for older Origins
+## Shared authentication and SFTP setup
 
-Before upgrading, retrieve the current shared token from the previous working Destination deployment or one of the older Origins. After the Moodle upgrade, open **Site administration → Plugins → Local plugins → Course Migrator Receiver** and save it under **Legacy Origin authentication token**. Moodle stores the token encrypted. Older Origins can keep their current configuration when the token matches. The legacy receiver returns HTTP 503 until the setting is populated. The per-Origin SFTP tokens below also authenticate the status endpoint.
+Open **Site administration → Plugins → Local plugins → Course Migrator Receiver**. The **Shared Origin authentication token** field retains the saved value from the previous release. Use that same value on LMS DEV and future Origins. It authenticates legacy multipart uploads, SFTP metadata, and status checks. The server returns HTTP 503 while the token setting is empty. Use the shared token only on trusted Origins because they all have the same HTTPS access.
 
-## Enable SFTP for a pilot Origin
-
-After upgrading this plugin in Moodle, add a mapping in the Destination Moodle `config.php` before its `lib/setup.php` include. The key is the exact Origin Moodle base URL without a trailing slash. Configure the same token on that Origin's plugin settings page. Keep tokens out of Git and use a distinct token and inbox for each Origin.
-
-```php
-$CFG->local_coursemigrator_sftp_origins = [
-    'https://origin.example.edu' => [
-        'token' => getenv('COURSEMIGRATOR_PILOT_TOKEN'),
-        'directory' => '/data/temp',
-    ],
-];
-```
-
-Use the **Destination filesystem path** here. The path visible to the SFTP account may differ if it is chrooted. The Origin SFTP account must be able to upload and rename files in its inbox. The Destination PHP worker needs to read those files and write to Moodle's temporary storage and the existing archive directory. Keep inboxes outside the web root and isolate the accounts from each other. The receiver does not need phpseclib because SSH handles inbound file transfers.
-
-If you entered an SFTP Origin mapping in the v1.1.5 settings page, move the mapping to Destination's Moodle config.php before upgrading. The legacy multipart token remains in the plugin settings. The inbox is where SFTP receives the file. The receiver verifies it and retains a copy under /data/coursemigrator.
+Configure Origin to upload to the SFTP path that resolves to `/data/temp` on the Destination server. If the SFTP account is chrooted, its visible path may differ. The SSH account needs upload, stat and rename access to the inbox. Destination PHP needs read access to the completed file and write access to temporary storage and `/data/coursemigrator`. SSH authentication remains separate from the shared HTTPS token.
 
 ## Transfer and verification
 
@@ -32,4 +17,4 @@ If you entered an SFTP Origin mapping in the v1.1.5 settings page, move the mapp
 
 Set a staging retention policy for abandoned uploads and verified backups still in the SFTP inbox. Allow disk space for the upload, private verification copy, archive and restore workspace. Restore still happens in the HTTPS request, so the gateway and PHP timeouts must allow it to finish.
 
-Origin recovery uses authenticated POST requests to `/local/coursemigrator/status.php`. The endpoint identifies an existing receipt by the configured Origin URL, source course ID, and transfer ID or legacy filename. It returns a verified course only when the receipt is complete, the destination course exists, and the saved seven metadata counts match. The status endpoint never uploads or restores a course.
+Origin recovery uses authenticated POST requests to `/local/coursemigrator/status.php`. The endpoint identifies an existing receipt by the submitted Origin URL, source course ID, and transfer ID or legacy filename. It returns a verified course only when the receipt is complete, the destination course exists, and the saved seven metadata counts match. The status endpoint never uploads or restores a course.

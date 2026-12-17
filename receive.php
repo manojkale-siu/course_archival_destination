@@ -69,6 +69,16 @@ if (isset($_SERVER['HTTP_X_COURSE_MIGRATOR_TOKEN'])) {
 }
 
 
+$expected = \local_coursemigrator\receiver_token::configured();
+if ($expected === '') {
+    http_response_code(503);
+    coursemigrator_response(false, 'Receiver authentication is unavailable. Check Destination plugin settings.');
+}
+if (!is_string($token) || !hash_equals($expected, $token)) {
+    http_response_code(401);
+    coursemigrator_response(false, 'Invalid authentication token.');
+}
+
 $rawmetadata = $_POST['metadata'] ?? '';
 $metadata = is_string($rawmetadata) && $rawmetadata !== '' ? json_decode($rawmetadata, true) : null;
 $usesftp = is_array($metadata) && array_key_exists('transfer', $metadata);
@@ -78,32 +88,15 @@ $mbz = null;
 if ($usesftp) {
     $sourceurl = $metadata['source']['moodle_url'] ?? '';
     $sourceurl = is_string($sourceurl) ? rtrim(trim($sourceurl), '/') : '';
-    $origin = $CFG->local_coursemigrator_sftp_origins[$sourceurl] ?? [];
-    $origintoken = $origin['token'] ?? '';
-    if (!$sourceurl || !is_string($origintoken) || $origintoken === '' || !is_string($token)
-            || !hash_equals($origintoken, $token)) {
-        http_response_code(401);
-        coursemigrator_response(false, 'Invalid SFTP Origin authentication.');
+    if ($sourceurl === '') {
+        http_response_code(400);
+        coursemigrator_response(false, 'SFTP metadata must include the source Moodle URL.');
     }
     if (!is_array($transfer) || ($transfer['protocol'] ?? null) !== 'sftp' || isset($_FILES['mbz'])) {
         http_response_code(400);
         coursemigrator_response(false, 'Specify a valid SFTP transfer without a multipart MBZ.');
     }
 } else {
-    try {
-        $storedtoken = (string)get_config('local_coursemigrator', 'receivetoken');
-        $receive_token = $storedtoken === '' ? '' : \core\encryption::decrypt($storedtoken);
-    } catch (\moodle_exception $e) {
-        $receive_token = '';
-    }
-    if ($receive_token === '') {
-        http_response_code(503);
-        coursemigrator_response(false, 'Legacy receiver authentication is unavailable. Check Destination plugin settings.');
-    }
-    if (!is_string($token) || !hash_equals($receive_token, $token)) {
-        http_response_code(401);
-        coursemigrator_response(false, 'Invalid authentication token.');
-    }
     if (!isset($_FILES['mbz'])) {
         http_response_code(400);
         coursemigrator_response(false, 'MBZ file is missing.');
@@ -269,7 +262,7 @@ if ($usesftp) {
     }
 
     try {
-        $stagedcopy = \local_coursemigrator\sftp_inbox::verified_copy($origin['directory'] ?? '', $transfer);
+        $stagedcopy = \local_coursemigrator\sftp_inbox::verified_copy('/data/temp', $transfer);
     } catch (InvalidArgumentException $e) {
         http_response_code(422);
         coursemigrator_response(false, $e->getMessage());

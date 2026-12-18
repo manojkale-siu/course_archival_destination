@@ -2,6 +2,7 @@
 // Read-only reconciliation endpoint for authenticated Origins.
 
 require_once(__DIR__ . '/../../config.php');
+require_once(__DIR__ . '/metadata.php');
 
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
@@ -61,18 +62,33 @@ if (!$course || empty($record->mbz_filename)) {
     coursemigrator_status_response('unverified');
 }
 $sourcecounts = json_decode((string)$record->source_metadata_json, true);
-$destination = json_decode((string)$record->destination_metadata_json, true);
+$destination = coursemigrator_get_course_metadata((int)$course->id);
 $keys = ['enrolled_users', 'course_files', 'students_private_files', 'activities',
     'attendance_activities', 'attendance_sessions', 'feedback_activities'];
+$mismatches = [];
 foreach ($keys as $key) {
     $left = filter_var($sourcecounts[$key] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 0]]);
     $right = filter_var($destination[$key] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 0]]);
     if ($left === false || $left !== $right) {
-        coursemigrator_status_response('unverified');
+        $mismatches[$key] = ['source' => $left === false ? null : $left, 'destination' => $right === false ? null : $right];
     }
 }
 
-coursemigrator_status_response('verified', 200, [
+$archiveavailable = false;
+if ($transferid !== '' && $record->mbz_filename === $params['sftp_transfer_key'] . '.mbz') {
+    $receipt = json_decode((string)$record->sftp_response_json, true);
+    $expectedsize = $receipt['data']['mbz']['size'] ?? null;
+    $directory = \local_coursemigrator\archive::directory((string)$record->institute, (string)$record->program,
+        (string)$record->batch, (string)$record->semester, (string)$record->specialization);
+    $archive = $directory . DIRECTORY_SEPARATOR . $record->mbz_filename;
+    $archiveavailable = is_int($expectedsize) && $expectedsize > 0 && is_file($archive) && !is_link($archive)
+        && @filesize($archive) === $expectedsize;
+}
+
+coursemigrator_status_response($mismatches ? 'unverified' : 'verified', 200, [
     'course' => $course,
     'source_counts' => $sourcecounts,
+    'mismatches' => $mismatches,
+    'transfer_id' => $transferid,
+    'archive_retained' => $archiveavailable,
 ]);

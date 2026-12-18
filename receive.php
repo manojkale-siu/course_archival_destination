@@ -27,21 +27,6 @@ function coursemigrator_response($success, $message, $data = []) {
 // Helper: Convert hierarchy name to safe folder name.
 // =========================================================
 
-function coursemigrator_folder_name(string $name): string
-{
-    $name = trim($name);
-
-    // Replace spaces and special characters with underscores.
-    $name = preg_replace('/[^A-Za-z0-9_-]+/', '_', $name);
-
-    // Remove duplicate underscores.
-    $name = preg_replace('/_+/', '_', $name);
-
-    // Trim underscores from beginning and end.
-    $name = trim($name, '_');
-
-    return $name !== '' ? $name : 'Unknown';
-}
 
 // =========================================================
 // Authentication
@@ -305,39 +290,7 @@ $migrationid = $DB->insert_record('course_migrator_receiver', [
 // Create external Course Migrator directory structure
 // =========================================================
 
-$baseDir = '/data/coursemigrator';
-
-// $baseDir = '/var/www/coursemigrator';
-
-// error_log('[Course Migrator] Base directory: ' . $baseDir);
-// error_log('[Course Migrator] Base exists: ' . (is_dir($baseDir) ? 'YES' : 'NO'));
-// error_log('[Course Migrator] Base writable: ' . (is_writable($baseDir) ? 'YES' : 'NO'));
-// error_log('[Course Migrator] Moodle dirroot: ' . $CFG->dirroot);
-
-$incomingdir = $baseDir . DIRECTORY_SEPARATOR .
-    coursemigrator_folder_name($institute);
-
-// Program
-$incomingdir .= DIRECTORY_SEPARATOR .
-    coursemigrator_folder_name($program);
-
-// Batch
-if ($batch !== '') {
-    $incomingdir .= DIRECTORY_SEPARATOR .
-        coursemigrator_folder_name($batch);
-}
-
-// Semester
-if ($semester !== '') {
-    $incomingdir .= DIRECTORY_SEPARATOR .
-        coursemigrator_folder_name($semester);
-}
-
-// Specialization
-if ($specialization !== '') {
-    $incomingdir .= DIRECTORY_SEPARATOR .
-        coursemigrator_folder_name($specialization);
-}
+$incomingdir = \local_coursemigrator\archive::directory($institute, $program, $batch, $semester, $specialization);
 
 // Create the complete directory structure.
 if (!is_dir($incomingdir)) {
@@ -1028,6 +981,7 @@ try {
     ];
     if ($usesftp) {
         $responsedata['transfer_id'] = $transferid;
+        $responsedata['archive_retained'] = true;
         $DB->set_field('course_migrator_receiver', 'sftp_response_json', json_encode([
             'success' => true,
             'message' => $responsemessage,

@@ -845,24 +845,10 @@ try {
             );
         }
     
-        // The seven metrics collected by both Moodle sites.
-//collecting all seven but the students private files is excluded from comparision, because we can not get it.
-// Moodle course backups do not normally include users' personal private files. These files belong to the users, not to a particular course.
-
-        $metadatakeys = [
-            'enrolled_users',
-            'course_files',
-           // 'students_private_files',
-            'activities',
-            'attendance_activities',
-            'attendance_sessions',
-            'feedback_activities',
-        ];
-    
         $metadatacomparison = [];
         $metadataverification = true;
     
-        foreach ($metadatakeys as $key) {
+        foreach (COURSEMIGRATOR_COURSE_METRICS as $key) {
             // Missing or non-numeric counts must not be treated as zero.
             if (
                 !array_key_exists($key, $sourcecounts) ||
@@ -907,7 +893,7 @@ try {
         }
     
         $logs[] = $metadataverification
-            ? 'Metadata verification successful: all seven counts match.'
+            ? 'Metadata verification successful: all six counts match.'
             : 'Metadata verification failed: one or more counts do not match.';
 
     }
@@ -958,7 +944,7 @@ try {
             'metadata_verification' => [
                 'success' => $metadataverification,
                 'message' => $metadataverification
-                    ? 'All seven metadata counts match.'
+                    ? 'All six metadata counts match.'
                     : 'One or more metadata counts differ or are invalid.',
                 'comparison' => $metadatacomparison,
             ],

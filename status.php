@@ -63,10 +63,8 @@ if (!$course || empty($record->mbz_filename)) {
 }
 $sourcecounts = json_decode((string)$record->source_metadata_json, true);
 $destination = coursemigrator_get_course_metadata((int)$course->id);
-$keys = ['enrolled_users', 'course_files', 'students_private_files', 'activities',
-    'attendance_activities', 'attendance_sessions', 'feedback_activities'];
 $mismatches = [];
-foreach ($keys as $key) {
+foreach (COURSEMIGRATOR_COURSE_METRICS as $key) {
     $left = filter_var($sourcecounts[$key] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 0]]);
     $right = filter_var($destination[$key] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 0]]);
     if ($left === false || $left !== $right) {

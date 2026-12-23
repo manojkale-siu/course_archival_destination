@@ -5,6 +5,9 @@
 
 defined('MOODLE_INTERNAL') || die();
 
+const COURSEMIGRATOR_COURSE_METRICS = ['enrolled_users', 'course_files', 'activities',
+    'attendance_activities', 'attendance_sessions', 'feedback_activities'];
+
 /**
  * Collect metadata counts for a restored destination course.
  *
@@ -89,34 +92,7 @@ $coursefiles = (int)$DB->count_records_sql(
 );   
  
 
-    // 3. Private files belonging to users actively enrolled in this course.
-    $privatefiles = (int)$DB->count_records_sql(
-        "SELECT COUNT(f.id)
-           FROM {files} f
-           JOIN {context} uc ON uc.id = f.contextid
-          WHERE uc.contextlevel = :usercontext
-            AND f.component = :component
-            AND f.filearea = :filearea
-            AND f.filename <> :directory
-            AND EXISTS (
-                SELECT 1
-                  FROM {user_enrolments} ue
-                  JOIN {enrol} e ON e.id = ue.enrolid
-                 WHERE ue.userid = uc.instanceid
-                   AND e.courseid = :courseid
-                   AND e.status = 0
-                   AND ue.status = 0
-            )",
-        [
-            'usercontext' => CONTEXT_USER,
-            'component' => 'user',
-            'filearea' => 'private',
-            'directory' => '.',
-            'courseid' => $courseid,
-        ]
-    );
-
-    // 4. Activities excluding modules being deleted.
+    // 3. Activities excluding modules being deleted.
     $activities = (int)$DB->count_records_sql(
         "SELECT COUNT(id)
            FROM {course_modules}
@@ -126,7 +102,7 @@ $coursefiles = (int)$DB->count_records_sql(
         ['courseid' => $courseid]
     );
 
-    // 5. Attendance activities and sessions.
+    // 4. Attendance activities and sessions.
     $attendanceactivities = 0;
     $attendancesessions = 0;
 
@@ -147,7 +123,7 @@ $coursefiles = (int)$DB->count_records_sql(
         );
     }
 
-    // 6. Feedback activities only. Responses are intentionally excluded.
+    // 5. Feedback activities only. Responses are intentionally excluded.
     $feedbackactivities = 0;
 
     if ($DB->get_manager()->table_exists(
@@ -162,7 +138,6 @@ $coursefiles = (int)$DB->count_records_sql(
     return [
         'enrolled_users' => max(0, $enrolledusers),
         'course_files' => max(0, $coursefiles),
-        'students_private_files' => max(0, $privatefiles),
         'activities' => max(0, $activities),
         'attendance_activities' => max(0, $attendanceactivities),
         'attendance_sessions' => max(0, $attendancesessions),

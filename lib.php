@@ -10,7 +10,7 @@ function local_coursemigrator_before_footer(): void {
     global $CFG, $PAGE;
 
     $overview = new moodle_url('/' . $CFG->admin . '/plugins.php');
-    if (!$PAGE->url->compare($overview, URL_MATCH_BASE) || !has_capability('moodle/site:config', context_system::instance())) {
+    if (!$PAGE->url->compare($overview, URL_MATCH_BASE) || !is_siteadmin()) {
         return;
     }
 

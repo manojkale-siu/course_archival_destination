@@ -2,7 +2,7 @@
 
 require_once(__DIR__ . '/../../config.php');
 
-require_login();
+\local_coursemigrator\admin_access::require_site_admin();
 
 header('Content-Type: application/json');
 

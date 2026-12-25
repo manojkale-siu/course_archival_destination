@@ -2,7 +2,7 @@
 
 require_once(__DIR__ . '/../../config.php');
 
-require_login();
+\local_coursemigrator\admin_access::require_site_admin();
 
 $context = context_system::instance();
 
@@ -23,6 +23,13 @@ echo $OUTPUT->header();
 ?>
 
 <h2><?= get_string('coursemigrator', 'local_coursemigrator'); ?></h2>
+
+<div class="d-flex flex-wrap gap-2 mb-3">
+    <?= html_writer::link(new moodle_url('/local/coursemigrator/dashboard.php'),
+        get_string('dashboard', 'local_coursemigrator'), ['class' => 'btn btn-outline-primary']) ?>
+    <?= html_writer::link(new moodle_url('/local/coursemigrator/report.php'),
+        get_string('migrationreport', 'local_coursemigrator'), ['class' => 'btn btn-outline-primary']) ?>
+</div>
 
 <div class="mb-3">
     <label for="program">
@@ -354,9 +361,10 @@ require(['jquery'], function($) {
     
             $.ajax({
                 url: 'backup.php',
-                type: 'GET',
+                type: 'POST',
                 data: {
-                    courseid: courseId
+                    courseid: courseId,
+                    sesskey: M.cfg.sesskey
                 },
                 dataType: 'json',
     

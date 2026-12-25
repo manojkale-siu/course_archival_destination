@@ -2,7 +2,7 @@
 
 require_once(__DIR__ . '/../../config.php');
 
-require_login();
+\local_coursemigrator\admin_access::require_site_admin();
 
 global $DB, $OUTPUT, $PAGE;
 
@@ -54,15 +54,35 @@ $batch = optional_param('batch', '', PARAM_RAW_TRIMMED);
 $semester = optional_param('semester', '', PARAM_RAW_TRIMMED);
 $specialization = optional_param('specialization', '', PARAM_RAW_TRIMMED);
 $errorsonly = optional_param('errorsonly', 0, PARAM_BOOL);
+$datefrom = optional_param('datefrom', '', PARAM_RAW_TRIMMED);
+$dateto = optional_param('dateto', '', PARAM_RAW_TRIMMED);
+$dateerror = '';
+$bounds = [];
+$timezone = core_date::get_user_timezone_object();
+foreach (['from' => $datefrom, 'to' => $dateto] as $bound => $value) {
+    if ($value === '') {
+        continue;
+    }
+    $date = preg_match('/\A[0-9]{4}-[0-9]{2}-[0-9]{2}\z/', $value)
+        ? DateTimeImmutable::createFromFormat('!Y-m-d', $value, $timezone) : false;
+    if (!$date || $date->format('Y-m-d') !== $value) {
+        $dateerror = 'reportdateinvalid';
+        break;
+    }
+    $bounds[$bound] = $date;
+}
+if (isset($bounds['from'], $bounds['to']) && $bounds['from'] > $bounds['to']) {
+    $dateerror = 'reportdaterangeinvalid';
+}
 
 
 // =========================================================
 // Pagination
 // =========================================================
 
-$perpage = 10;
+$perpage = 50;
 
-$page = optional_param('page', 0, PARAM_INT);
+$page = max(0, optional_param('page', 0, PARAM_INT));
 
 
 // =========================================================
@@ -138,6 +158,19 @@ if ($specialization !== '') {
 }
 
 
+if ($dateerror !== '') {
+    $where[] = '1 = 0';
+} else {
+    if (isset($bounds['from'])) {
+        $where[] = 'r.created_at >= :createdfrom';
+        $params['createdfrom'] = $bounds['from']->getTimestamp();
+    }
+    if (isset($bounds['to'])) {
+        $where[] = 'r.created_at < :createdbefore';
+        $params['createdbefore'] = $bounds['to']->modify('+1 day')->getTimestamp();
+    }
+}
+
 if ($errorsonly) {
     $where[] = 'r.restore_status IN (:failedstatus, :errorstatus)';
     $params['failedstatus'] = 'failed';
@@ -156,7 +189,7 @@ if (!empty($where)) {
 
 $download = optional_param('download', 0, PARAM_BOOL);
 
-if ($download) {
+if ($download && $dateerror === '') {
     $batchsize = 500;
     $offset = 0;
 
@@ -318,6 +351,7 @@ $totalrecords = $DB->count_records_sql(
        $where_sql",
     $params
 );
+$page = min($page, max(0, (int)ceil($totalrecords / $perpage) - 1));
 
 
 // =========================================================
@@ -394,6 +428,8 @@ $filterparams = [
     'semester' => $semester,
     'specialization' => $specialization,
     'errorsonly' => $errorsonly ? 1 : '',
+    'datefrom' => $datefrom,
+    'dateto' => $dateto,
 ];
 $pagingurl = new moodle_url($baseurl, array_filter($filterparams, static function ($value) {
     return $value !== '';
@@ -411,10 +447,9 @@ echo $OUTPUT->header();
          Header
          ===================================================== -->
 
-    <div class="d-flex justify-content-between align-items-center mb-3">
-
-        <!--<h3>Course Migrator Report</h3>-->
-
+    <div class="mb-3">
+        <?= html_writer::link(new moodle_url('/local/coursemigrator/dashboard.php'),
+            get_string('dashboard', 'local_coursemigrator'), ['class' => 'btn btn-outline-primary']) ?>
     </div>
     
     <!-- Alert Notification -->
@@ -663,6 +698,16 @@ echo $OUTPUT->header();
 
                 </div>
             
+                <div class="row g-3 mt-2">
+                    <div class="col-sm-6 col-lg-4">
+                        <label class="form-label" for="datefrom"><?= get_string('reportdatefrom', 'local_coursemigrator') ?></label>
+                        <input class="form-control" type="date" name="datefrom" id="datefrom" value="<?= s($datefrom) ?>">
+                    </div>
+                    <div class="col-sm-6 col-lg-4">
+                        <label class="form-label" for="dateto"><?= get_string('reportdateto', 'local_coursemigrator') ?></label>
+                        <input class="form-control" type="date" name="dateto" id="dateto" value="<?= s($dateto) ?>">
+                    </div>
+                </div>
                 <div class="form-check mt-3">
                     <input type="checkbox" class="form-check-input" id="errorsonly" name="errorsonly" value="1"
                         <?= $errorsonly ? 'checked' : '' ?>>
@@ -697,7 +742,9 @@ echo $OUTPUT->header();
          Report
          ===================================================== -->
 
-    <?php if (empty($records)): ?>
+    <?php if ($dateerror !== ''): ?>
+        <div class="alert alert-danger" role="alert"><?= get_string($dateerror, 'local_coursemigrator') ?></div>
+    <?php elseif (empty($records)): ?>
 
         <div class="alert alert-info">
 
@@ -909,7 +956,8 @@ echo $OUTPUT->header();
 
                                     Destination Course ID:
                                     <?php
-                                    echo (int)$record->destination_course_id;
+                                    echo html_writer::link(new moodle_url('/course/view.php',
+                                        ['id' => (int)$record->destination_course_id]), (string)(int)$record->destination_course_id);
                                     ?>
 
                                 </small>

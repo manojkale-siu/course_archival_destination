@@ -1,13 +1,12 @@
 <?php
 
 require_once(__DIR__ . '/../../config.php');
-require_once($CFG->dirroot . '/backup/util/includes/restore_includes.php');
-
-$id = required_param('id', PARAM_INT);
-
-require_login();
+\local_coursemigrator\admin_access::require_site_admin();
 require_sesskey();
 require_capability('moodle/course:create', context_system::instance());
+
+require_once($CFG->dirroot . '/backup/util/includes/restore_includes.php');
+$id = required_param('id', PARAM_INT);
 
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store, no-cache, must-revalidate');

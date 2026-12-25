@@ -2,6 +2,14 @@
 
 The receiver accepts two transports at `/local/coursemigrator/receive.php`. Existing Origins can continue to POST the multipart `mbz` and `metadata` fields with their current receiver token. SFTP-enabled Origins upload the backup to the server's SSH/SFTP service and POST only the metadata.
 
+## Dashboard and report
+
+Site administrators can open **Course Archival Dashboard** or **Migration Report** from **Site administration → Plugins → Local plugins**. The administrative pages, report export, and interactive backup, restore and category actions require a site administrator account. The receiver and reconciliation endpoints authenticate automated Origin requests with the shared token.
+
+The dashboard shows distinct restored courses still present on Destination, completion by institute, the latest outcome for each source course, and the measured size of retained backup files. Archive storage includes readable MBZ paths referenced by receipts. Volume archived includes the subset linked to successful restores. These values describe compressed archive files. Origin disk space reclaimed is unavailable to Destination.
+
+The report shows 50 rows per page. **Created from** and **Created to** include the selected dates in the administrator's Moodle timezone and apply to CSV exports as well. Click the linked Destination course ID in **Restore Status** to open the course.
+
 ## Shared authentication and SFTP setup
 
 Open **Site administration → Plugins → Local plugins → Course Migrator Receiver**. The **Shared Origin authentication token** field retains the saved value from the previous release. Use that same value on LMS DEV and future Origins. It authenticates legacy multipart uploads, SFTP metadata, and status checks. The server returns HTTP 503 while the token setting is empty. Use the shared token only on trusted Origins because they all have the same HTTPS access.

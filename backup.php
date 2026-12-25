@@ -1,9 +1,10 @@
 <?php
 // Backup.php
 require_once(__DIR__ . '/../../config.php');
-require_once($CFG->dirroot . '/backup/util/includes/backup_includes.php');
+\local_coursemigrator\admin_access::require_site_admin();
+require_sesskey();
 
-require_login();
+require_once($CFG->dirroot . '/backup/util/includes/backup_includes.php');
 
 header('Content-Type: application/json');
 

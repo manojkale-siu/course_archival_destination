@@ -4,7 +4,7 @@ The receiver accepts two transports at `/local/coursemigrator/receive.php`. Exis
 
 ## Dashboard and report
 
-Site administrators can open **Course Archival Dashboard** or **Migration Report** from **Site administration → Plugins → Local plugins**. The administrative pages, report export, and interactive backup, restore and category actions require a site administrator account. The receiver and reconciliation endpoints authenticate automated Origin requests with the shared token.
+Site administrators can select **Course Migrator** under **Site administration → Plugins → Local plugins**, then use **View report** or **Course Archival Dashboard**. The administrative pages, report export, and interactive actions require a site administrator account. The receiver and reconciliation endpoints authenticate automated Origin requests with the shared token.
 
 The dashboard shows distinct restored courses still present on Destination, completion by institute, the latest outcome for each source course, and the measured size of retained backup files. Archive storage includes readable MBZ paths referenced by receipts. Volume archived includes the subset linked to successful restores. These values describe compressed archive files. Origin disk space reclaimed is unavailable to Destination.
 

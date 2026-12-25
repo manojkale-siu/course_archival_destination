@@ -14,8 +14,8 @@ if ($hassiteconfig && is_siteadmin()) {
         ));
     }
     $ADMIN->add('localplugins', $settings);
-    $ADMIN->add('localplugins', new admin_externalpage('local_coursemigrator_dashboard',
-        get_string('dashboard', 'local_coursemigrator'), new moodle_url('/local/coursemigrator/dashboard.php')));
+    $ADMIN->add('localplugins', new admin_externalpage('local_coursemigrator_index',
+        get_string('coursemigrator', 'local_coursemigrator'), new moodle_url('/local/coursemigrator/index.php')));
     $ADMIN->add('localplugins', new admin_externalpage('local_coursemigrator_report',
         get_string('migrationreport', 'local_coursemigrator'), new moodle_url('/local/coursemigrator/report.php')));
 }

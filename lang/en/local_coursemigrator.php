@@ -18,6 +18,7 @@ $string['selectcourses'] = 'Select Courses';
 $string['siteadminonly'] = 'Only site administrators can access the Course Migrator Receiver.';
 $string['dashboard'] = 'Course Archival Dashboard';
 $string['migrationreport'] = 'Migration Report';
+$string['viewreport'] = 'View report';
 $string['reportdatefrom'] = 'Created from';
 $string['reportdateto'] = 'Created to';
 $string['reportdateinvalid'] = 'Enter valid dates for Created from and Created to.';

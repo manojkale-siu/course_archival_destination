@@ -73,7 +73,7 @@ $coursefiles = (int)$DB->count_records_sql(
         AND f.filename <> :directory
         AND NOT (
             f.component = :editpdfcomponent
-            AND f.filearea IN (:combined, :pages)
+            AND f.filearea IN (:combined, :pages, :partial)
         )
         AND NOT (
             f.component = :backupcomponent
@@ -86,6 +86,7 @@ $coursefiles = (int)$DB->count_records_sql(
         'editpdfcomponent' => 'assignfeedback_editpdf',
         'combined' => 'combined',
         'pages' => 'pages',
+        'partial' => 'partial',
         'backupcomponent' => 'backup',
         'backuparea' => 'course',
     ]

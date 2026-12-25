@@ -14,6 +14,66 @@ function coursemigrator_status_response(string $state, int $code = 200, array $d
     exit;
 }
 
+/** Check the actual course's category names from leaf to root. */
+function coursemigrator_status_matches_hierarchy(int $categoryid, array $hierarchy): bool {
+    global $DB;
+
+    foreach (array_reverse($hierarchy) as $name) {
+        if ($name === '') {
+            continue;
+        }
+        $category = $DB->get_record('course_categories', ['id' => $categoryid], 'id,name,parent');
+        if (!$category || $category->name !== $name) {
+            return false;
+        }
+        $categoryid = (int)$category->parent;
+    }
+    return $categoryid === 0;
+}
+
+/** Resolve duplicate receipts only when they identify one restored course and agree on its backup. */
+function coursemigrator_status_match_restore(array $identity, string $shortname, $hierarchy): ?array {
+    global $DB;
+
+    if ($shortname === '' || !is_array($hierarchy) || array_keys($hierarchy) !== range(0, 4)
+            || count(array_filter($hierarchy, 'is_string')) !== 5 || $hierarchy[0] === '' || $hierarchy[1] === '') {
+        return null;
+    }
+
+    $match = null;
+    $signature = null;
+    $records = $DB->get_records('course_migrator_receiver', $identity + ['restore_status' => 'success'], 'id DESC');
+    foreach ($records as $record) {
+        if ((int)$record->destination_course_id <= 1 || empty($record->mbz_filename)) {
+            continue;
+        }
+        $course = $DB->get_record('course', ['id' => (int)$record->destination_course_id], 'id,fullname,shortname,category');
+        if (!$course || $course->shortname !== $shortname
+                || !coursemigrator_status_matches_hierarchy((int)$course->category, $hierarchy)) {
+            continue;
+        }
+
+        $sourcecounts = json_decode((string)$record->source_metadata_json, true);
+        $counts = [];
+        foreach (COURSEMIGRATOR_COURSE_METRICS as $key) {
+            $counts[$key] = filter_var($sourcecounts[$key] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 0]]);
+        }
+        if (in_array(false, $counts, true)) {
+            return null;
+        }
+        $receipt = json_decode((string)$record->sftp_response_json, true);
+        $candidate = [(int)$course->id, $record->mbz_filename, $counts, $receipt['data']['mbz']['size'] ?? null];
+        if ($match !== null && $candidate !== $signature) {
+            return null;
+        }
+        if ($match === null) {
+            $match = [$record, $course];
+            $signature = $candidate;
+        }
+    }
+    return $match;
+}
+
 if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
     coursemigrator_status_response('invalid_method', 405);
 }
@@ -46,10 +106,18 @@ if (!$records) {
     $other = $DB->record_exists('course_migrator_receiver', $source + ['restore_status' => 'success']);
     coursemigrator_status_response($other ? 'different_backup' : 'not_found');
 }
-if (count($records) !== 1) {
-    coursemigrator_status_response('ambiguous');
+$matchedidentity = count($records) > 1;
+if ($matchedidentity) {
+    $match = coursemigrator_status_match_restore($params,
+        optional_param('expected_shortname', '', PARAM_RAW_TRIMMED),
+        json_decode(optional_param('expected_hierarchy', '', PARAM_RAW), true));
+    if ($match === null) {
+        coursemigrator_status_response('ambiguous');
+    }
+    [$record, $course] = $match;
+} else {
+    $record = reset($records);
 }
-$record = reset($records);
 if ($record->restore_status !== 'success') {
     if ($record->restore_status === 'pending') {
         coursemigrator_status_response('pending');
@@ -57,7 +125,7 @@ if ($record->restore_status !== 'success') {
     $other = $DB->record_exists('course_migrator_receiver', $source + ['restore_status' => 'success']);
     coursemigrator_status_response($other ? 'different_backup' : 'failed');
 }
-$course = $DB->get_record('course', ['id' => (int)$record->destination_course_id], 'id,fullname,shortname');
+$course = $course ?? $DB->get_record('course', ['id' => (int)$record->destination_course_id], 'id,fullname,shortname');
 if (!$course || empty($record->mbz_filename)) {
     coursemigrator_status_response('unverified');
 }
@@ -89,4 +157,5 @@ coursemigrator_status_response($mismatches ? 'unverified' : 'verified', 200, [
     'mismatches' => $mismatches,
     'transfer_id' => $transferid,
     'archive_retained' => $archiveavailable,
+    'matched_restore_identity' => $matchedidentity,
 ]);

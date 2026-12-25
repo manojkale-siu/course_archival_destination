@@ -74,6 +74,19 @@ function coursemigrator_status_match_restore(array $identity, string $shortname,
     return $match;
 }
 
+/** Return a conflict with a fresh status check for whether a resend can use the requested shortname. */
+function coursemigrator_status_conflict(string $state, array $source, string $shortname, $hierarchy, bool $missingreceipt): void {
+    global $DB;
+
+    $retry = $shortname !== '' && is_array($hierarchy) && array_keys($hierarchy) === range(0, 4)
+        && count(array_filter($hierarchy, 'is_string')) === 5 && $hierarchy[0] !== '' && $hierarchy[1] !== ''
+        && !$DB->record_exists('course', ['shortname' => $shortname])
+        && !$DB->record_exists('course_migrator_receiver', $source + [
+            'restore_status' => 'pending', 'source_course_shortname' => $shortname,
+        ]);
+    coursemigrator_status_response($state, 200, ['retry_allowed' => $retry, 'receipt_missing' => $missingreceipt]);
+}
+
 if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
     coursemigrator_status_response('invalid_method', 405);
 }
@@ -90,6 +103,8 @@ $url = rtrim(required_param('source_url', PARAM_RAW_TRIMMED), '/');
 $courseid = required_param('source_course_id', PARAM_INT);
 $transferid = optional_param('transfer_id', '', PARAM_RAW_TRIMMED);
 $filename = optional_param('filename', '', PARAM_RAW_TRIMMED);
+$shortname = optional_param('expected_shortname', '', PARAM_RAW_TRIMMED);
+$hierarchy = json_decode(optional_param('expected_hierarchy', '', PARAM_RAW), true);
 if ($url === '' || $courseid < 2 || ($transferid !== '' && !preg_match('/\A[a-f0-9]{32}\z/', $transferid))
         || ($transferid === '' && $filename === '')) {
     coursemigrator_status_response('invalid_identity', 400);
@@ -102,28 +117,36 @@ if ($transferid !== '') {
     $params['mbz_filename'] = $filename;
 }
 $records = $DB->get_records('course_migrator_receiver', $params, 'id DESC', '*', 0, 2);
-if (!$records) {
-    $other = $DB->record_exists('course_migrator_receiver', $source + ['restore_status' => 'success']);
-    coursemigrator_status_response($other ? 'different_backup' : 'not_found');
-}
 $matchedidentity = count($records) > 1;
+$matchedother = false;
 if ($matchedidentity) {
-    $match = coursemigrator_status_match_restore($params,
-        optional_param('expected_shortname', '', PARAM_RAW_TRIMMED),
-        json_decode(optional_param('expected_hierarchy', '', PARAM_RAW), true));
+    $match = coursemigrator_status_match_restore($params, $shortname, $hierarchy);
     if ($match === null) {
-        coursemigrator_status_response('ambiguous');
+        $match = coursemigrator_status_match_restore($source, $shortname, $hierarchy);
+        $matchedother = $match !== null;
+    }
+    if ($match === null) {
+        coursemigrator_status_conflict('ambiguous', $source, $shortname, $hierarchy, false);
     }
     [$record, $course] = $match;
 } else {
     $record = reset($records);
 }
-if ($record->restore_status !== 'success') {
-    if ($record->restore_status === 'pending') {
+if (!$record || $record->restore_status !== 'success') {
+    if ($record && $record->restore_status === 'pending') {
         coursemigrator_status_response('pending');
     }
     $other = $DB->record_exists('course_migrator_receiver', $source + ['restore_status' => 'success']);
-    coursemigrator_status_response($other ? 'different_backup' : 'failed');
+    if (!$other) {
+        coursemigrator_status_response($record ? 'failed' : 'not_found');
+    }
+    $match = coursemigrator_status_match_restore($source, $shortname, $hierarchy);
+    if ($match === null) {
+        coursemigrator_status_conflict('different_backup', $source, $shortname, $hierarchy, !$record);
+    }
+    [$record, $course] = $match;
+    $matchedidentity = true;
+    $matchedother = true;
 }
 $course = $course ?? $DB->get_record('course', ['id' => (int)$record->destination_course_id], 'id,fullname,shortname');
 if (!$course || empty($record->mbz_filename)) {
@@ -141,14 +164,18 @@ foreach (COURSEMIGRATOR_COURSE_METRICS as $key) {
 }
 
 $archiveavailable = false;
-if ($transferid !== '' && $record->mbz_filename === $params['sftp_transfer_key'] . '.mbz') {
+if ($matchedother || ($transferid !== '' && $record->mbz_filename === $params['sftp_transfer_key'] . '.mbz')) {
     $receipt = json_decode((string)$record->sftp_response_json, true);
     $expectedsize = $receipt['data']['mbz']['size'] ?? null;
     $directory = \local_coursemigrator\archive::directory((string)$record->institute, (string)$record->program,
         (string)$record->batch, (string)$record->semester, (string)$record->specialization);
     $archive = $directory . DIRECTORY_SEPARATOR . $record->mbz_filename;
-    $archiveavailable = is_int($expectedsize) && $expectedsize > 0 && is_file($archive) && !is_link($archive)
-        && @filesize($archive) === $expectedsize;
+    $archivesize = is_file($archive) && !is_link($archive) ? @filesize($archive) : false;
+    $archiveavailable = $archivesize > 0
+        && (($matchedother && empty($record->sftp_transfer_key)) || $archivesize === $expectedsize);
+    if ($matchedother && !$archiveavailable) {
+        coursemigrator_status_conflict(count($records) > 1 ? 'ambiguous' : 'different_backup', $source, $shortname, $hierarchy, false);
+    }
 }
 
 coursemigrator_status_response($mismatches ? 'unverified' : 'verified', 200, [
@@ -158,4 +185,5 @@ coursemigrator_status_response($mismatches ? 'unverified' : 'verified', 200, [
     'transfer_id' => $transferid,
     'archive_retained' => $archiveavailable,
     'matched_restore_identity' => $matchedidentity,
+    'matched_other_backup' => $matchedother,
 ]);

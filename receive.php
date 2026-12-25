@@ -611,6 +611,14 @@ try {
     // Check for duplicate course shortname
     // =====================================================
     
+    $shortnamelock = \core\lock\lock_config::get_lock_factory('local_coursemigrator')
+        ->get_lock('shortname:' . hash('sha256', \core_text::strtolower($courseshortname)), 2);
+    if (!$shortnamelock) {
+        throw new RuntimeException('Another restore is processing this course shortname. Check Destination status before retrying.');
+    }
+    register_shutdown_function(static function () use ($shortnamelock): void {
+        $shortnamelock->release();
+    });
     $existingcourse = $DB->get_record(
         'course',
         ['shortname' => $courseshortname],

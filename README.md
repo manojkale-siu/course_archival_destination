@@ -23,6 +23,8 @@ Origin recovery uses authenticated POST requests to the read-only status endpoin
 
 Starting with Destination v1.1.11, an Origin can provide the saved shortname and category hierarchy to resolve multiple receipts for the same backup. Destination checks the current course and its full category path. It accepts one matching restored course when its matching receipts agree on the backup and saved counts. Unresolved matches are still reported as ambiguous.
 
+Destination v1.1.12 also checks earlier successful receipts for the same Origin course when the requested backup has no successful matching receipt. A course linked to an earlier backup must match the exact shortname and category path and have a retained archive. When no course occupies the requested shortname and no restore is pending for it, the status endpoint can authorize Origin to resend its saved backup. The receiver serializes plugin restores for the same shortname.
+
 Starting with Destination v1.1.9, the receiver and the status endpoint both verify six counts: enrolled users, course files, activities, attendance activities, attendance sessions, and feedback activities. Moodle account Private files are outside the standard course backup and are excluded from collection and verification. The upgrade preserves saved receipts and metadata. When rechecking older receipts, Destination ignores the old Private files count and checks the six course counts.
 
 Starting with Destination v1.1.10 and Origin v1.4.8, the course-file queries exclude `assignfeedback_editpdf/partial`. Standard Moodle course backups omit these intermediate PDFs. The queries still count `readonlypages` and original submission files. A recheck uses the source totals saved with the original backup.

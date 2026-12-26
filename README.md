@@ -12,6 +12,10 @@ The report shows 50 rows per page. **Created from** and **Created to** include t
 
 The report's **Restore** action opens the saved MBZ under `/data/coursemigrator` using the recorded category hierarchy and filename. The Moodle PHP worker needs read access to the MBZ and access through the archive directories.
 
+Starting with Destination v1.1.15, HTTPS uploads are archived with a `https-<receipt-id>-` prefix and a shortened readable part of the uploaded name. The submitted filename is stored separately for existing Origin status requests. SFTP keeps its transfer-specific filename. Both transports create a new archive file exclusively, so an occupied archive path cannot be overwritten.
+
+The receiver and the report's Restore action check the source course ID in the extracted `moodle_backup.xml` before creating a course. A missing or mismatched ID stops the restore. This also protects retries of older receipts that share an archive filename. Earlier archives and receipt mappings are retained during upgrade.
+
 ## Shared authentication and SFTP setup
 
 Open **Site administration → Plugins → Local plugins → Course Migrator Receiver**. The **Shared Origin authentication token** field retains the saved value from the previous release. Use that same value on LMS DEV and future Origins. It authenticates legacy multipart uploads, SFTP metadata, and status checks. The server returns HTTP 503 while the token setting is empty. Use the shared token only on trusted Origins because they all have the same HTTPS access.

@@ -184,7 +184,22 @@ if ($courseshortname === '') {
 // =========================================================
 
 $source_moodle_url = trim($metadata['source']['moodle_url'] ?? '');
-$source_course_id = (int)($metadata['source']['course_id'] ?? 0);
+$source_course_id = filter_var($metadata['source']['course_id'] ?? null, FILTER_VALIDATE_INT,
+    ['options' => ['min_range' => 2]]);
+if ($source_course_id === false) {
+    http_response_code(400);
+    coursemigrator_response(false, 'Source course ID is missing or invalid.');
+}
+
+$submittedfilename = null;
+if (!$usesftp) {
+    $submittedfilename = clean_filename(basename($mbz['name']));
+    if (strtolower(pathinfo($submittedfilename, PATHINFO_EXTENSION)) !== 'mbz'
+            || \core_text::strlen($submittedfilename) > 255 || !is_uploaded_file($mbz['tmp_name'])) {
+        http_response_code(400);
+        coursemigrator_response(false, 'Invalid MBZ upload or filename.');
+    }
+}
 
 // Extract the source metadata counts sent by the origin Moodle.
 $sourcemetadata = $metadata['metadata_counts'] ?? null;
@@ -268,6 +283,7 @@ $migrationid = $DB->insert_record('course_migrator_receiver', [
     'semester' => $semester,
     'specialization' => $specialization,
     'source_metadata_json' => $sourcemetadatajson,
+    'submitted_filename' => $submittedfilename,
     'sftp_transfer_key' => $sftpkey,
     'sftp_request_hash' => $sftprequesthash,
     'restore_status' => 'pending',
@@ -352,39 +368,23 @@ if (!is_writable($incomingdir)) {
 // Save MBZ
 // =========================================================
 
-$filename = $usesftp ? $sftpkey . '.mbz' : clean_filename(basename($mbz['name']));
-
-
-if (
-    empty($filename) ||
-    strtolower(pathinfo($filename, PATHINFO_EXTENSION)) !== 'mbz'
-) {
-
-    coursemigrator_response(
-        false,
-        'Invalid MBZ filename.'
-    );
-}
-
-
-$filepath = $incomingdir .
-    DIRECTORY_SEPARATOR .
-    $filename;
-
-
-$saved = $usesftp
-    ? !file_exists($filepath) && rename($stagedcopy, $filepath)
-    : move_uploaded_file($mbz['tmp_name'], $filepath);
-if (!$saved) {
-
+$filename = $usesftp ? $sftpkey . '.mbz' : \local_coursemigrator\archive::https_filename($migrationid, $submittedfilename);
+$filepath = $incomingdir . DIRECTORY_SEPARATOR . $filename;
+try {
+    \local_coursemigrator\archive::store($usesftp ? $stagedcopy : $mbz['tmp_name'], $filepath);
+} catch (\RuntimeException $e) {
+    $DB->update_record('course_migrator_receiver', [
+        'id' => $migrationid,
+        'restore_status' => 'failed',
+        'restore_message' => $e->getMessage(),
+        'updated_at' => time(),
+    ]);
     http_response_code(500);
-
-    coursemigrator_response(
-        false,
-        'Failed to save MBZ file.'
-    );
+    coursemigrator_response(false, $e->getMessage());
 }
-
+if ($usesftp) {
+    unlink($stagedcopy);
+}
 
 $DB->update_record('course_migrator_receiver', [
     'id' => $migrationid,
@@ -469,12 +469,17 @@ function coursemigrator_get_or_create_category(
 
 
 $logs = [];
+$backuppath = '';
 
 // =========================================================
 // Create / Find hierarchy
 // =========================================================
 
 try {
+    $backupid = restore_controller::get_tempdir_name(SITEID, $USER->id);
+    $backuppath = \local_coursemigrator\archive::extract_for_course($filepath, $backupid, $source_course_id);
+    $logs[] = 'MBZ extracted and source course ID confirmed.';
+
 
     // -----------------------------------------------------
     // Institute
@@ -573,40 +578,6 @@ try {
     }
 
 
-    // =====================================================
-    // Extract MBZ
-    // =====================================================
-
-    $backupid = restore_controller::get_tempdir_name(
-        SITEID,
-        $USER->id
-    );
-
-    $backuppath = make_backup_temp_directory(
-        $backupid
-    );
-    
-    $logs[] = 'MBZ extraction directory created.';
-
-
-    $packer = get_file_packer(
-        'application/vnd.moodle.backup'
-    );
-
-
-    if (!$packer->extract_to_pathname(
-        $filepath,
-        $backuppath
-    )) {
-
-        throw new moodle_exception(
-            'Failed to extract MBZ backup.'
-        );
-    }
-    
-    $logs[] = 'MBZ extracted successfully.';
-    
-    
     // =====================================================
     // Check for duplicate course shortname
     // =====================================================
@@ -986,6 +957,10 @@ try {
 
 
 } catch (Throwable $e) {
+    if ($backuppath !== '' && is_dir($backuppath)) {
+        fulldelete($backuppath);
+    }
+
 
     if (!empty($migrationid)) {
 

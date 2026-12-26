@@ -148,6 +148,10 @@ try {
         throw new moodle_exception('Source course shortname is missing.');
     }
 
+    $backupid = restore_controller::get_tempdir_name(SITEID, $USER->id);
+    $backuppath = \local_coursemigrator\archive::extract_for_course($filepath, $backupid, (int)$migration->source_course_id);
+    $logs[] = 'MBZ extracted and source course ID confirmed.';
+
     // Do not create a duplicate course.
     $existing = $DB->get_record(
         'course',
@@ -157,6 +161,7 @@ try {
     );
 
     if ($existing) {
+        fulldelete($backuppath);
         coursemigrator_restore_update(
             $id,
             'success',
@@ -190,16 +195,6 @@ try {
                 (int)$category->id
             );
         }
-    }
-
-    // Extract the backup into Moodle's temporary backup directory.
-    $backupid = restore_controller::get_tempdir_name(SITEID, $USER->id);
-    $backuppath = make_backup_temp_directory($backupid);
-
-    $packer = get_file_packer('application/vnd.moodle.backup');
-
-    if (!$packer->extract_to_pathname($filepath, $backuppath)) {
-        throw new moodle_exception('Failed to extract the MBZ backup.');
     }
 
     // Create the destination course.

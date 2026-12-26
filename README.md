@@ -10,6 +10,8 @@ The dashboard shows distinct restored courses still present on Destination, comp
 
 The report shows 50 rows per page. **Created from** and **Created to** include the selected dates in the administrator's Moodle timezone and apply to CSV exports as well. Click the linked Destination course ID in **Restore Status** to open the course.
 
+The report's **Restore** action opens the saved MBZ under `/data/coursemigrator` using the recorded category hierarchy and filename. The Moodle PHP worker needs read access to the MBZ and access through the archive directories.
+
 ## Shared authentication and SFTP setup
 
 Open **Site administration → Plugins → Local plugins → Course Migrator Receiver**. The **Shared Origin authentication token** field retains the saved value from the previous release. Use that same value on LMS DEV and future Origins. It authenticates legacy multipart uploads, SFTP metadata, and status checks. The server returns HTTP 503 while the token setting is empty. Use the shared token only on trusted Origins because they all have the same HTTPS access.

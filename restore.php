@@ -32,15 +32,6 @@ function coursemigrator_json_response(
     exit;
 }
 
-function coursemigrator_restore_folder_name(string $name): string {
-    $name = trim($name);
-    $name = preg_replace('/[^A-Za-z0-9_-]+/', '_', $name);
-    $name = preg_replace('/_+/', '_', $name);
-    $name = trim($name, '_');
-
-    return $name !== '' ? $name : 'Unknown';
-}
-
 function coursemigrator_restore_get_category(
     string $name,
     int $parentid
@@ -141,20 +132,9 @@ try {
         );
     }
 
-    // Locate the retained MBZ outside public_html.
-    $filepath = dirname($CFG->dirroot)
-        . DIRECTORY_SEPARATOR . 'coursemigrator'
-        . DIRECTORY_SEPARATOR . coursemigrator_restore_folder_name($institute)
-        . DIRECTORY_SEPARATOR . coursemigrator_restore_folder_name($program);
-
-    foreach ([$batch, $semester, $specialization] as $level) {
-        if ($level !== '') {
-            $filepath .= DIRECTORY_SEPARATOR
-                . coursemigrator_restore_folder_name($level);
-        }
-    }
-
-    $filepath .= DIRECTORY_SEPARATOR . $filename;
+    // Use the same archive layout as the receiver.
+    $directory = \local_coursemigrator\archive::directory($institute, $program, $batch, $semester, $specialization);
+    $filepath = $directory . DIRECTORY_SEPARATOR . $filename;
 
     if (!is_file($filepath) || !is_readable($filepath)) {
         throw new moodle_exception(

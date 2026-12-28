@@ -149,8 +149,10 @@ try {
     }
 
     $backupid = restore_controller::get_tempdir_name(SITEID, $USER->id);
-    $backuppath = \local_coursemigrator\archive::extract_for_course($filepath, $backupid, (int)$migration->source_course_id);
+    $backuppath = \local_coursemigrator\archive::extract_for_course($filepath, $backupid,
+        (int)$migration->source_course_id, (string)$migration->source_moodle_url);
     $logs[] = 'MBZ extracted and source course ID confirmed.';
+    $archivefilecount = \local_coursemigrator\file_manifest::count($backuppath);
 
     // Do not create a duplicate course.
     $existing = $DB->get_record(
@@ -252,6 +254,7 @@ try {
         $logs,
         (int)$course->id
     );
+    $DB->set_field('course_migrator_receiver', 'archive_course_files', $archivefilecount, ['id' => $id]);
 
     if ($backuppath !== '' && is_dir($backuppath)) {
         fulldelete($backuppath);

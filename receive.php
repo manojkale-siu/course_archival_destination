@@ -477,8 +477,9 @@ $backuppath = '';
 
 try {
     $backupid = restore_controller::get_tempdir_name(SITEID, $USER->id);
-    $backuppath = \local_coursemigrator\archive::extract_for_course($filepath, $backupid, $source_course_id);
+    $backuppath = \local_coursemigrator\archive::extract_for_course($filepath, $backupid, $source_course_id, $source_moodle_url);
     $logs[] = 'MBZ extracted and source course ID confirmed.';
+    $archivefilecount = \local_coursemigrator\file_manifest::count($backuppath);
 
 
     // -----------------------------------------------------
@@ -823,6 +824,7 @@ try {
                 'Metadata verification failed: source or destination JSON is invalid.'
             );
         }
+        $sourcecounts['course_files'] = $archivefilecount;
     
         $metadatacomparison = [];
         $metadataverification = true;
@@ -892,6 +894,7 @@ try {
         'destination_course_shortname' => $destination_course->shortname,
     
         'mbz_filename' => $filename,
+        'archive_course_files' => $archivefilecount,
     
         'restore_status' => 'success',
         'restore_message' => 'Course restored successfully.',
@@ -922,6 +925,7 @@ try {
             'courseid' => $destination_course->id,
             'metadata_verification' => [
                 'success' => $metadataverification,
+                'archive_course_files' => $archivefilecount,
                 'message' => $metadataverification
                     ? 'All six metadata counts match.'
                     : 'One or more metadata counts differ or are invalid.',

@@ -24,6 +24,10 @@ Configure Origin to upload to the SFTP path that resolves to `/data/temp` on the
 
 ## Transfer and verification
 
+Destination v1.1.16 takes the expected course-file count from the validated MBZ instead of the live Origin file count. It counts files in the backed-up course, activity and block contexts and checks known question file mappings against the question records present in the backup. Expected counts from retained archives are saved separately from the original Origin statistics. Verification compares counts; file sizes and checksums of restored images are available for troubleshooting.
+
+When cron finds a missing or overwritten archive, Origin v1.4.13 can send the original MBZ saved in its Moodle course backup area. Destination validates the Origin site, course ID and submitted backup name, then saves the MBZ under a fresh filename and updates the uniquely matched receipt. The recovery request keeps the existing restored course so Origin can recheck it during the same job.
+
 1. Origin uploads `<id>.part` with SFTP and renames it to `<id>.mbz` after checking the byte count.
 2. Origin sends an authenticated HTTPS form POST with JSON in the `metadata` field. The `transfer` object contains the `sftp` protocol, the 32-character lowercase hexadecimal ID, the byte size, and the lowercase SHA-256 digest.
 3. Destination copies the completed file into private request storage and checks its size and SHA-256. It archives that verified copy, restores the course through Moodle, and verifies the restored course counts. The original staged MBZ remains byte-for-byte intact. The archive uses a unique filename, and the submitted filename remains in the metadata JSON.

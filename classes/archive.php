@@ -41,26 +41,95 @@ final class archive {
     }
 
     /** Extract once and check the source ID before creating or restoring a course. */
-    public static function extract_for_course(string $filepath, string $backupid, int $sourcecourseid): string {
+    public static function extract_for_course(string $filepath, string $backupid, int $sourcecourseid, string $sourceurl = ''): string {
         $backuppath = make_backup_temp_directory($backupid);
         try {
             $packer = get_file_packer('application/vnd.moodle.backup');
             if (!$packer->extract_to_pathname($filepath, $backuppath)) {
                 throw new \RuntimeException('Failed to extract MBZ backup.');
             }
-            $info = \backup_general_helper::get_backup_information($backupid);
-            $actual = filter_var($info->original_course_id ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 2]]);
-            if ($actual === false) {
-                throw new \RuntimeException('The MBZ does not contain a valid source course ID. Restore stopped.');
-            }
-            if ($actual !== $sourcecourseid) {
-                throw new \RuntimeException("MBZ source course ID mismatch. Expected {$sourcecourseid}, found {$actual}. Restore stopped.");
-            }
+            self::check_identity($backupid, $sourcecourseid, $sourceurl);
             return $backuppath;
         } catch (\Throwable $e) {
             fulldelete($backuppath);
             throw $e;
         }
+    }
+
+    /** Read the manifests of an older backup without unpacking its file payloads. */
+    public static function inspect(string $filepath, \stdClass $receipt, string $submitted = ''): int {
+        global $CFG;
+        require_once($CFG->dirroot . '/backup/util/includes/restore_includes.php');
+
+        $packer = get_file_packer('application/vnd.moodle.backup');
+        $members = $packer->list_files($filepath);
+        if (!is_array($members)) {
+            throw new \RuntimeException('Unable to read the retained MBZ.');
+        }
+        $xmlfiles = [];
+        $archivemembers = [];
+        foreach ($members as $member) {
+            if (file_manifest::metadata_member($member->pathname)) {
+                $xmlfiles[] = $member->pathname;
+            }
+            if (!$member->is_directory) {
+                $archivemembers[$member->pathname] = true;
+            }
+        }
+        $backupid = 'coursemigrator-' . bin2hex(random_bytes(16));
+        $path = make_backup_temp_directory($backupid);
+        try {
+            if (!$packer->extract_to_pathname($filepath, $path, $xmlfiles, null, true)) {
+                throw new \RuntimeException('Unable to extract the retained MBZ manifests.');
+            }
+            self::check_identity($backupid, (int)$receipt->source_course_id, (string)$receipt->source_moodle_url);
+            if ($submitted !== '') {
+                $info = simplexml_load_file($path . '/moodle_backup.xml', \SimpleXMLElement::class, LIBXML_NONET);
+                if ((string)$info->information->name !== $submitted) {
+                    throw new \RuntimeException('The recovery MBZ was created under a different backup filename.');
+                }
+            }
+            return file_manifest::count($path, $archivemembers);
+        } finally {
+            fulldelete($path);
+        }
+    }
+
+    private static function check_identity(string $backupid, int $sourcecourseid, string $sourceurl = ''): void {
+        $info = \backup_general_helper::get_backup_information($backupid);
+        $actual = filter_var($info->original_course_id ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 2]]);
+        if ($actual === false) {
+            throw new \RuntimeException('The MBZ does not contain a valid source course ID. Restore stopped.');
+        }
+        if ($actual !== $sourcecourseid || ($sourceurl !== '' && rtrim($info->original_wwwroot, '/') !== rtrim($sourceurl, '/'))) {
+            throw new \RuntimeException('The MBZ identifies a different Origin site or course. Restore stopped.');
+        }
+    }
+
+    public static function receipt_directory(\stdClass $receipt): string {
+        return self::directory((string)$receipt->institute, (string)$receipt->program, (string)$receipt->batch,
+            (string)$receipt->semester, (string)$receipt->specialization);
+    }
+
+    /** Resolve only a regular MBZ belonging to the stored archive path. */
+    public static function retained_path(\stdClass $receipt): ?string {
+        $filename = (string)$receipt->mbz_filename;
+        if ($filename === '' || basename($filename) !== $filename) {
+            return null;
+        }
+        $path = self::receipt_directory($receipt) . DIRECTORY_SEPARATOR . $filename;
+        $size = !is_link($path) && is_file($path) && is_readable($path) ? filesize($path) : false;
+        if (!$size) {
+            return null;
+        }
+        if (!empty($receipt->sftp_transfer_key) && $filename === $receipt->sftp_transfer_key . '.mbz') {
+            $response = json_decode((string)$receipt->sftp_response_json, true);
+            $expectedsize = $response['data']['mbz']['size'] ?? null;
+            if ($expectedsize !== null && $size !== $expectedsize) {
+                return null;
+            }
+        }
+        return $path;
     }
 
     public static function directory(string $institute, string $program, string ...$levels): string {

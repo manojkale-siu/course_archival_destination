@@ -174,21 +174,23 @@ if (!$course || empty($record->mbz_filename)) {
 }
 $sourcecounts = json_decode((string)$record->source_metadata_json, true);
 $archivepath = \local_coursemigrator\archive::retained_path($record);
-$archivefilecount = $archivepath !== null && $record->archive_course_files !== null ? (int)$record->archive_course_files : null;
-if ($archivepath !== null && $archivefilecount === null) {
+$manifest = $archivepath !== null ? json_decode((string)$record->archive_file_manifest, true) : null;
+if ($archivepath !== null && $manifest === null) {
     try {
         $submitted = $record->submitted_filename ?? (empty($record->sftp_transfer_key) ? $record->mbz_filename : '');
-        $archivefilecount = \local_coursemigrator\archive::inspect($archivepath, $record, $submitted);
-        // A concurrent archive recovery must keep the count for its new file.
-        $DB->set_field_select('course_migrator_receiver', 'archive_course_files', $archivefilecount,
-            'id = :id AND mbz_filename = :filename AND archive_course_files IS NULL',
-            ['id' => $record->id, 'filename' => $record->mbz_filename]);
+        $manifest = \local_coursemigrator\archive::inspect($archivepath, $record, $submitted);
+        // A concurrent archive recovery must keep the manifest for its new file.
+        $where = 'id = :id AND mbz_filename = :filename AND archive_file_manifest IS NULL';
+        $identity = ['id' => $record->id, 'filename' => $record->mbz_filename];
+        $DB->set_field_select('course_migrator_receiver', 'archive_course_files', $manifest['total'], $where, $identity);
+        $DB->set_field_select('course_migrator_receiver', 'archive_file_manifest',
+            json_encode($manifest, JSON_THROW_ON_ERROR), $where, $identity);
     } catch (Throwable $e) {
         // An old receipt may point to a file overwritten by a different course.
         error_log('Course Migrator could not validate archive for receipt ' . $record->id . ': ' . $e->getMessage());
     }
 }
-if ($archivefilecount === null) {
+if ($manifest === null) {
     if ($matchedother) {
         coursemigrator_status_conflict(count($records) > 1 ? 'ambiguous' : 'different_backup', $source,
             $shortname, $hierarchy, false);
@@ -206,15 +208,9 @@ if ($archivefilecount === null) {
 }
 
 $destination = coursemigrator_get_course_metadata((int)$course->id);
-$mismatches = [];
-foreach (COURSEMIGRATOR_COURSE_METRICS as $key) {
-    $left = filter_var($key === 'course_files' ? $archivefilecount : ($sourcecounts[$key] ?? null),
-        FILTER_VALIDATE_INT, ['options' => ['min_range' => 0]]);
-    $right = filter_var($destination[$key] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 0]]);
-    if ($left === false || $left !== $right) {
-        $mismatches[$key] = ['source' => $left === false ? null : $left, 'destination' => $right === false ? null : $right];
-    }
-}
+$comparison = coursemigrator_compare_metadata((int)$course->id, is_array($sourcecounts) ? $sourcecounts : [],
+    $destination, $manifest);
+$mismatches = array_filter($comparison, static fn(array $count): bool => !$count['match']);
 
 coursemigrator_status_response($mismatches ? 'unverified' : 'verified', 200, [
     'course' => $course,
@@ -222,7 +218,8 @@ coursemigrator_status_response($mismatches ? 'unverified' : 'verified', 200, [
     'mismatches' => $mismatches,
     'transfer_id' => $transferid,
     'archive_retained' => true,
-    'archive_course_files' => $archivefilecount,
+    'archive_course_files' => $manifest['total'],
+    'file_verification' => $comparison['course_files'],
     'matched_restore_identity' => $matchedidentity,
     'matched_other_backup' => $matchedother,
 ]);

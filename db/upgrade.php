@@ -125,5 +125,14 @@ function xmldb_local_coursemigrator_upgrade($oldversion) {
         upgrade_plugin_savepoint(true, 2026122602, 'local', 'coursemigrator');
     }
 
+    if ($oldversion < 2026122801) {
+        $table = new xmldb_table('course_migrator_receiver');
+        $manifest = new xmldb_field('archive_file_manifest', XMLDB_TYPE_TEXT, null, null, null, null, null, 'archive_course_files');
+        if (!$dbman->field_exists($table, $manifest)) {
+            $dbman->add_field($table, $manifest);
+        }
+        upgrade_plugin_savepoint(true, 2026122801, 'local', 'coursemigrator');
+    }
+
     return true;
 }

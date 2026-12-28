@@ -24,6 +24,8 @@ Configure Origin to upload to the SFTP path that resolves to `/data/temp` on the
 
 ## Transfer and verification
 
+Destination v1.1.17 verifies important file references from the retained MBZ by course or activity and by file area. The checks cover assignment uploads and online-text files, grading attachments and final annotated PDFs, course materials, forum files, and supported quiz/question files. Older receipts get their activity file manifest on the next Origin verification run. Missing expected references fail verification in their own activity. Temporary annotation files, ownerless question references, and broad inventory differences are reported as warnings.
+
 Destination v1.1.16 takes the expected course-file count from the validated MBZ instead of the live Origin file count. It counts files in the backed-up course, activity and block contexts and checks known question file mappings against the question records present in the backup. Expected counts from retained archives are saved separately from the original Origin statistics. Verification compares counts; file sizes and checksums of restored images are available for troubleshooting.
 
 When cron finds a missing or overwritten archive, Origin v1.4.13 can send the original MBZ saved in its Moodle course backup area. Destination validates the Origin site, course ID and submitted backup name, then saves the MBZ under a fresh filename and updates the uniquely matched receipt. The recovery request keeps the existing restored course so Origin can recheck it during the same job.

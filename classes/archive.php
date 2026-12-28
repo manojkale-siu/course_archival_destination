@@ -57,7 +57,7 @@ final class archive {
     }
 
     /** Read the manifests of an older backup without unpacking its file payloads. */
-    public static function inspect(string $filepath, \stdClass $receipt, string $submitted = ''): int {
+    public static function inspect(string $filepath, \stdClass $receipt, string $submitted = ''): array {
         global $CFG;
         require_once($CFG->dirroot . '/backup/util/includes/restore_includes.php');
 
@@ -89,7 +89,7 @@ final class archive {
                     throw new \RuntimeException('The recovery MBZ was created under a different backup filename.');
                 }
             }
-            return file_manifest::count($path, $archivemembers);
+            return file_manifest::read($path, $archivemembers);
         } finally {
             fulldelete($path);
         }

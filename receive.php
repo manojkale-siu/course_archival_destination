@@ -479,7 +479,8 @@ try {
     $backupid = restore_controller::get_tempdir_name(SITEID, $USER->id);
     $backuppath = \local_coursemigrator\archive::extract_for_course($filepath, $backupid, $source_course_id, $source_moodle_url);
     $logs[] = 'MBZ extracted and source course ID confirmed.';
-    $archivefilecount = \local_coursemigrator\file_manifest::count($backuppath);
+    $manifest = \local_coursemigrator\file_manifest::read($backuppath);
+    $manifestjson = json_encode($manifest, JSON_THROW_ON_ERROR);
 
 
     // -----------------------------------------------------
@@ -791,94 +792,17 @@ try {
     $logs[] = 'Destination metadata JSON collected and saved.';
     
     
-    {
-        
-        // =====================================================
-        // Compare source and destination metadata
-        // =====================================================
-    
-        // Read both JSON values back from the database.
-        $savedmetadata = $DB->get_record(
-            'course_migrator_receiver',
-            ['id' => $migrationid],
-            'source_metadata_json, destination_metadata_json',
-            MUST_EXIST
-        );
-    
-        $sourcecounts = json_decode(
-            $savedmetadata->source_metadata_json,
-            true
-        );
-    
-        $destinationcounts = json_decode(
-            $savedmetadata->destination_metadata_json,
-            true
-        );
-    
-        if (
-            !is_array($sourcecounts) ||
-            !is_array($destinationcounts) ||
-            json_last_error() !== JSON_ERROR_NONE
-        ) {
-            throw new moodle_exception(
-                'Metadata verification failed: source or destination JSON is invalid.'
-            );
-        }
-        $sourcecounts['course_files'] = $archivefilecount;
-    
-        $metadatacomparison = [];
-        $metadataverification = true;
-    
-        foreach (COURSEMIGRATOR_COURSE_METRICS as $key) {
-            // Missing or non-numeric counts must not be treated as zero.
-            if (
-                !array_key_exists($key, $sourcecounts) ||
-                !array_key_exists($key, $destinationcounts) ||
-                !is_numeric($sourcecounts[$key]) ||
-                !is_numeric($destinationcounts[$key])
-            ) {
-                $metadataverification = false;
-    
-                $metadatacomparison[$key] = [
-                    'source' => $sourcecounts[$key] ?? null,
-                    'destination' => $destinationcounts[$key] ?? null,
-                    'match' => false,
-                    'message' => 'Missing or invalid metadata count.',
-                ];
-    
-                $logs[] = "Metadata mismatch: {$key} is missing or invalid.";
-    
-                continue;
-            }
-    
-            $sourcevalue = (int)$sourcecounts[$key];
-            $destinationvalue = (int)$destinationcounts[$key];
-            $matches = ($sourcevalue === $destinationvalue);
-    
-            $metadatacomparison[$key] = [
-                'source' => $sourcevalue,
-                'destination' => $destinationvalue,
-                'match' => $matches,
-                'message' => $matches
-                    ? 'Count matches.'
-                    : 'Count mismatch.',
-            ];
-    
-            if (!$matches) {
-                $metadataverification = false;
-    
-                $logs[] = "Metadata mismatch: {$key}. Source: {$sourcevalue}, Destination: {$destinationvalue}.";
-            } else {
-                $logs[] = "Metadata matched: {$key} = {$sourcevalue}.";
-            }
-        }
-    
-        $logs[] = $metadataverification
-            ? 'Metadata verification successful: all six counts match.'
-            : 'Metadata verification failed: one or more counts do not match.';
-
+    $metadatacomparison = coursemigrator_compare_metadata(
+        (int)$destination_course->id, $sourcemetadata, $destinationmetadata, $manifest
+    );
+    $metadataverification = !in_array(false, array_column($metadatacomparison, 'match'), true);
+    $fileverification = $metadatacomparison['course_files'];
+    foreach ($fileverification['problems'] as $problem) {
+        $logs[] = 'Important file mismatch: ' . $problem;
     }
-    
+    foreach ($fileverification['warnings'] as $warning) {
+        $logs[] = 'File warning: ' . $warning;
+    }
 
     $restorecontroller->destroy();
 
@@ -894,10 +818,12 @@ try {
         'destination_course_shortname' => $destination_course->shortname,
     
         'mbz_filename' => $filename,
-        'archive_course_files' => $archivefilecount,
+        'archive_course_files' => $manifest['total'],
+        'archive_file_manifest' => $manifestjson,
     
         'restore_status' => 'success',
-        'restore_message' => 'Course restored successfully.',
+        'restore_message' => 'Course restored successfully.'
+            . ($fileverification['warnings'] ? ' File warning: ' . $fileverification['warnings'][0] : ''),
         'restore_logs' => json_encode($logs, JSON_UNESCAPED_SLASHES),
     
         'updated_at' => time(),
@@ -925,9 +851,9 @@ try {
             'courseid' => $destination_course->id,
             'metadata_verification' => [
                 'success' => $metadataverification,
-                'archive_course_files' => $archivefilecount,
+                'archive_course_files' => $manifest['total'],
                 'message' => $metadataverification
-                    ? 'All six metadata counts match.'
+                    ? 'Important files and course metadata match.'
                     : 'One or more metadata counts differ or are invalid.',
                 'comparison' => $metadatacomparison,
             ],

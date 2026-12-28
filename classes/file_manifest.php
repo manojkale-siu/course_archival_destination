@@ -1,5 +1,5 @@
 <?php
-// Count course file references in a validated Moodle backup.
+// Read important course and activity file references from a validated Moodle backup.
 
 namespace local_coursemigrator;
 
@@ -19,13 +19,11 @@ final class file_manifest {
         if (in_array($name, ['moodle_backup.xml', 'files.xml', 'questions.xml'], true)) {
             return true;
         }
-        if (preg_match('~^activities/([a-z][a-z0-9_]*)_[0-9]+/\1\.xml$~D', $name)) {
-            return true;
-        }
-        return (bool)preg_match('~^(?:course|activities/[a-z][a-z0-9_]*_[0-9]+)/blocks/[^/]+/block\.xml$~D', $name);
+        return (bool)preg_match('~^(?:activities/([a-z][a-z0-9_]*)_[0-9]+/(?:\1|module)\.xml|'
+            . 'sections/section_[0-9]+/section\.xml)$~D', $name);
     }
 
-    public static function count(string $path, ?array $archivemembers = null): int {
+    public static function read(string $path, ?array $archivemembers = null): array {
         global $CFG;
 
         $info = self::xml($path . '/moodle_backup.xml');
@@ -33,23 +31,7 @@ final class file_manifest {
         if ($info->getName() !== 'moodle_backup' || $context <= 0 || (string)$info->information->include_files !== '1') {
             throw new \RuntimeException('The MBZ does not include a valid course file manifest.');
         }
-        $contexts = [$context => true];
-        foreach ($info->information->contents->activities->activity ?? [] as $activity) {
-            $directory = (string)$activity->directory;
-            $module = (string)$activity->modulename;
-            $member = $directory . '/' . $module . '.xml';
-            if (!self::metadata_member($member)) {
-                throw new \RuntimeException('Invalid activity path in the MBZ.');
-            }
-            // Some activity types have no restorable activity data.
-            if (is_file($path . '/' . $member)) {
-                $contexts[self::context_id($path . '/' . $member, 'activity')] = true;
-            }
-        }
-        foreach (array_merge(glob($path . '/course/blocks/*/block.xml') ?: [],
-                glob($path . '/activities/*/blocks/*/block.xml') ?: []) as $block) {
-            $contexts[self::context_id($block, 'block')] = true;
-        }
+        $contexts = [$context => ['key' => 'course', 'label' => 'Course']] + self::activity_contexts($path, $info);
 
         // Moodle can annotate question files in bulk, but restore maps the owning item ID.
         // The restore plan normally loads these classes later, while building the question steps.
@@ -76,7 +58,7 @@ final class file_manifest {
             }
         }
 
-        $count = 0;
+        $manifest = ['total' => 0, 'groups' => [], 'temporary' => [], 'orphaned' => 0];
         foreach (self::elements($path . '/files.xml', 'files') as $reader) {
             if ($reader->depth !== 1 || $reader->localName !== 'file') {
                 continue;
@@ -87,16 +69,26 @@ final class file_manifest {
             }
             $component = (string)$file->component;
             $area = (string)$file->filearea;
-            if (!isset($contexts[(int)$file->contextid]) || (string)$file->filename === '.'
-                    || ($component === 'backup' && $area === 'course')
-                    || ($component === 'assignfeedback_editpdf' && in_array($area, ['combined', 'pages', 'partial'], true))) {
+            $context = $contexts[(int)$file->contextid] ?? null;
+            if ($context === null || (string)$file->filename === '.') {
                 continue;
             }
             $owner = self::QUESTION_OWNERS[$areas[$component][$area] ?? ''] ?? null;
+            $filearea = $component . '/' . $area;
+            if ($component === 'assignfeedback_editpdf' && in_array($area, file_verification::TEMPORARY, true)) {
+                $manifest['temporary'][$filearea] = ($manifest['temporary'][$filearea] ?? 0) + 1;
+                continue;
+            }
+            $questionimage = $owner !== null && str_starts_with($component, 'qtype_')
+                && in_array($area, ['bgimage', 'dragimage', 'subquestion'], true);
+            if (!file_verification::important($component, $area) && !$questionimage) {
+                continue;
+            }
             if ($owner !== null && !$hasquestions) {
                 throw new \RuntimeException('The MBZ question file references have no question manifest.');
             }
             if ($owner !== null && !isset($owners[$owner][(int)$file->itemid])) {
+                $manifest['orphaned']++;
                 continue;
             }
             if ((string)$file->reference === '' || (string)$file->reference === '$@NULL@$') {
@@ -110,9 +102,57 @@ final class file_manifest {
                     throw new \RuntimeException('A restorable file reference is missing its content in the MBZ.');
                 }
             }
-            $count++;
+            $key = $context['key'];
+            $manifest['groups'][$key]['label'] = $context['label'];
+            $manifest['groups'][$key]['areas'][$filearea] = ($manifest['groups'][$key]['areas'][$filearea] ?? 0) + 1;
+            $manifest['total']++;
         }
-        return $count;
+        return $manifest;
+    }
+
+    /** Use backup section order to distinguish activities with the same name and type. */
+    private static function activity_contexts(string $path, \SimpleXMLElement $info): array {
+        $activities = [];
+        foreach ($info->information->contents->activities->activity ?? [] as $activity) {
+            $directory = (string)$activity->directory;
+            $module = (string)$activity->modulename;
+            $member = $directory . '/' . $module . '.xml';
+            if (!self::metadata_member($member)) {
+                throw new \RuntimeException('Invalid activity path in the MBZ.');
+            }
+            if (is_file($path . '/' . $member)) {
+                $activities[(int)$activity->moduleid] = [
+                    'context' => self::context_id($path . '/' . $member, 'activity'),
+                    'section' => (int)self::xml($path . '/' . $directory . '/module.xml')->sectionnumber,
+                    'module' => $module,
+                    'name' => (string)$activity->title,
+                ];
+            }
+        }
+        $ordered = [];
+        foreach ($info->information->contents->sections->section ?? [] as $section) {
+            $member = (string)$section->directory . '/section.xml';
+            if (!self::metadata_member($member)) {
+                throw new \RuntimeException('Invalid section path in the MBZ.');
+            }
+            if (is_file($path . '/' . $member)) {
+                foreach (explode(',', (string)self::xml($path . '/' . $member)->sequence) as $id) {
+                    if (isset($activities[(int)$id])) {
+                        $ordered[(int)$id] = $activities[(int)$id];
+                    }
+                }
+            }
+        }
+        $contexts = [];
+        $occurrences = [];
+        foreach ($ordered + $activities as $id => $activity) {
+            ['section' => $section, 'module' => $module, 'name' => $name] = $activity;
+            $contexts[$activity['context']] = [
+                'key' => file_verification::activity_key($section, $module, $name, $occurrences),
+                'label' => "Section {$section}, {$module} {$name} (Origin activity {$id})",
+            ];
+        }
+        return $contexts;
     }
 
     private static function xml(string $path): \SimpleXMLElement {

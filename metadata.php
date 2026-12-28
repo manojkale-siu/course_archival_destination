@@ -8,6 +8,29 @@ defined('MOODLE_INTERNAL') || die();
 const COURSEMIGRATOR_COURSE_METRICS = ['enrolled_users', 'course_files', 'activities',
     'attendance_activities', 'attendance_sessions', 'feedback_activities'];
 
+/** Use the same policy on initial restores and cron rechecks. */
+function coursemigrator_compare_metadata(int $courseid, array $source, array $destination, array $manifest): array {
+    $inventory = filter_var($source['course_files'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 0]]);
+    $files = \local_coursemigrator\file_verification::compare(
+        $manifest, $courseid, $inventory === false ? null : $inventory, $destination['course_files']
+    );
+    $comparison = [];
+    foreach (COURSEMIGRATOR_COURSE_METRICS as $key) {
+        if ($key === 'course_files') {
+            $comparison[$key] = $files;
+            continue;
+        }
+        $expected = filter_var($source[$key] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 0]]);
+        $actual = filter_var($destination[$key] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 0]]);
+        $comparison[$key] = [
+            'source' => $expected === false ? null : $expected,
+            'destination' => $actual === false ? null : $actual,
+            'match' => $expected !== false && $expected === $actual,
+        ];
+    }
+    return $comparison;
+}
+
 /**
  * Collect metadata counts for a restored destination course.
  *

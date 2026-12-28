@@ -62,7 +62,7 @@ try {
             || !$DB->record_exists('course', ['id' => $destinationid])) {
         throw new RuntimeException('Archive recovery requires one matching successful restore receipt and an existing course.');
     }
-    if ($record->archive_course_files !== null && archive::retained_path($record) !== null) {
+    if (!empty($record->archive_file_manifest) && archive::retained_path($record) !== null) {
         coursemigrator_recovery_response(200, 'The validated archive is already retained.');
         return;
     }
@@ -82,7 +82,8 @@ try {
         }
     }
 
-    $count = archive::inspect($file, $record, $filename);
+    $manifest = archive::inspect($file, $record, $filename);
+    $manifestjson = json_encode($manifest, JSON_THROW_ON_ERROR);
     $directory = archive::receipt_directory($record);
     if (!is_dir($directory) && !mkdir($directory, 0755, true) && !is_dir($directory)) {
         throw new RuntimeException('Unable to create the recovery archive directory.');
@@ -95,7 +96,8 @@ try {
             'id' => $id,
             'mbz_filename' => $archivefilename,
             'submitted_filename' => $record->submitted_filename ?? ($transferid === '' ? $filename : null),
-            'archive_course_files' => $count,
+            'archive_course_files' => $manifest['total'],
+            'archive_file_manifest' => $manifestjson,
             'updated_at' => time(),
         ]);
     } catch (Throwable $e) {

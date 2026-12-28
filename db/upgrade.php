@@ -151,5 +151,18 @@ function xmldb_local_coursemigrator_upgrade($oldversion) {
         upgrade_plugin_savepoint(true, 2026122802, 'local', 'coursemigrator');
     }
 
+    if ($oldversion < 2026122803) {
+        $table = new xmldb_table('course_migrator_receiver');
+        $field = new xmldb_field('reconciled_backup_key', XMLDB_TYPE_CHAR, '64', null, null, null, null, 'submitted_filename');
+        if (!$dbman->field_exists($table, $field)) {
+            $dbman->add_field($table, $field);
+        }
+        $index = new xmldb_index('reconciled_backup_key', XMLDB_INDEX_UNIQUE, ['reconciled_backup_key']);
+        if (!$dbman->index_exists($table, $index)) {
+            $dbman->add_index($table, $index);
+        }
+        upgrade_plugin_savepoint(true, 2026122803, 'local', 'coursemigrator');
+    }
+
     return true;
 }

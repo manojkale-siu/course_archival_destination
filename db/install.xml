@@ -28,6 +28,7 @@
 
                 <FIELD NAME="mbz_filename" TYPE="char" LENGTH="255" NOTNULL="false" SEQUENCE="false"/>
                 <FIELD NAME="submitted_filename" TYPE="char" LENGTH="255" NOTNULL="false" SEQUENCE="false"/>
+                <FIELD NAME="reconciled_backup_key" TYPE="char" LENGTH="64" NOTNULL="false" SEQUENCE="false"/>
                 <FIELD NAME="archive_course_files" TYPE="int" LENGTH="10" NOTNULL="false" SEQUENCE="false"/>
                 <FIELD NAME="archive_file_manifest" TYPE="text" NOTNULL="false" SEQUENCE="false"/>
                 <FIELD NAME="verification_status" TYPE="char" LENGTH="20" NOTNULL="true" SEQUENCE="false" DEFAULT="pending"/>
@@ -63,6 +64,7 @@
                 <INDEX NAME="restore_status" UNIQUE="false" FIELDS="restore_status"/>
 
                 <INDEX NAME="sftp_transfer_key" UNIQUE="true" FIELDS="sftp_transfer_key"/>
+                <INDEX NAME="reconciled_backup_key" UNIQUE="true" FIELDS="reconciled_backup_key"/>
             </INDEXES>
 
         </TABLE>

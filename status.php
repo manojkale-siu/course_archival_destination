@@ -4,6 +4,8 @@
 require_once(__DIR__ . '/../../config.php');
 require_once(__DIR__ . '/metadata.php');
 
+use local_coursemigrator\restore_reconciliation;
+
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
 
@@ -14,29 +16,12 @@ function coursemigrator_status_response(string $state, int $code = 200, array $d
     exit;
 }
 
-/** Check the actual course's category names from leaf to root. */
-function coursemigrator_status_matches_hierarchy(int $categoryid, array $hierarchy): bool {
-    global $DB;
-
-    foreach (array_reverse($hierarchy) as $name) {
-        if ($name === '') {
-            continue;
-        }
-        $category = $DB->get_record('course_categories', ['id' => $categoryid], 'id,name,parent');
-        if (!$category || $category->name !== $name) {
-            return false;
-        }
-        $categoryid = (int)$category->parent;
-    }
-    return $categoryid === 0;
-}
-
 /** Locate HTTPS receipts by the submitted name, including archives saved before renaming was introduced. */
 function coursemigrator_status_https_receipts(array $source, string $filename, bool $successfulonly = false, int $limit = 0): array {
     global $DB;
 
     $where = 'source_moodle_url = :source_moodle_url AND source_course_id = :source_course_id'
-        . ' AND sftp_transfer_key IS NULL'
+        . ' AND sftp_transfer_key IS NULL AND reconciled_backup_key IS NULL'
         . ' AND (submitted_filename = :submitted OR (submitted_filename IS NULL AND mbz_filename = :legacy))';
     $params = $source + ['submitted' => $filename, 'legacy' => $filename];
     if ($successfulonly) {
@@ -50,8 +35,7 @@ function coursemigrator_status_https_receipts(array $source, string $filename, b
 function coursemigrator_status_match_restore(array $records, string $shortname, $hierarchy): ?array {
     global $DB;
 
-    if ($shortname === '' || !is_array($hierarchy) || array_keys($hierarchy) !== range(0, 4)
-            || count(array_filter($hierarchy, 'is_string')) !== 5 || $hierarchy[0] === '' || $hierarchy[1] === '') {
+    if ($shortname === '' || !restore_reconciliation::valid_hierarchy($hierarchy)) {
         return null;
     }
 
@@ -62,8 +46,7 @@ function coursemigrator_status_match_restore(array $records, string $shortname, 
             continue;
         }
         $course = $DB->get_record('course', ['id' => (int)$record->destination_course_id], 'id,fullname,shortname,category');
-        if (!$course || $course->shortname !== $shortname
-                || !coursemigrator_status_matches_hierarchy((int)$course->category, $hierarchy)) {
+        if (!$course || !restore_reconciliation::matches_course($course, $shortname, $hierarchy)) {
             continue;
         }
 
@@ -92,13 +75,28 @@ function coursemigrator_status_match_restore(array $records, string $shortname, 
 function coursemigrator_status_conflict(string $state, array $source, string $shortname, $hierarchy, bool $missingreceipt): void {
     global $DB;
 
-    $retry = $shortname !== '' && is_array($hierarchy) && array_keys($hierarchy) === range(0, 4)
-        && count(array_filter($hierarchy, 'is_string')) === 5 && $hierarchy[0] !== '' && $hierarchy[1] !== ''
+    $retry = $shortname !== '' && restore_reconciliation::valid_hierarchy($hierarchy)
         && !$DB->record_exists('course', ['shortname' => $shortname])
         && !$DB->record_exists('course_migrator_receiver', $source + [
             'restore_status' => 'pending', 'source_course_shortname' => $shortname,
         ]);
     coursemigrator_status_response($state, 200, ['retry_allowed' => $retry, 'receipt_missing' => $missingreceipt]);
+}
+
+/** Offer archive-only recovery to clients that can send an exact saved MBZ for this migration. */
+function coursemigrator_status_offer_reconciliation(array $source, string $shortname, $hierarchy,
+        int $destinationid, int $migrationid, $counts): void {
+    if ($migrationid <= 0) {
+        return;
+    }
+    $match = restore_reconciliation::find($source, $shortname, $hierarchy, $destinationid, $counts);
+    if ($match !== null) {
+        [$record, $course] = $match;
+        coursemigrator_status_response('reconcile_archive', 200, [
+            'course' => $course,
+            'receipt_id' => (int)$record->id,
+        ]);
+    }
 }
 
 if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
@@ -120,13 +118,28 @@ $filename = optional_param('filename', '', PARAM_RAW_TRIMMED);
 $shortname = optional_param('expected_shortname', '', PARAM_RAW_TRIMMED);
 $hierarchy = json_decode(optional_param('expected_hierarchy', '', PARAM_RAW), true);
 $destinationid = optional_param('expected_destination_id', 0, PARAM_INT);
+$migrationid = optional_param('origin_migration_id', 0, PARAM_INT);
+$counts = json_decode(optional_param('source_counts', '', PARAM_RAW), true);
 if ($url === '' || $courseid < 2 || ($transferid !== '' && !preg_match('/\A[a-f0-9]{32}\z/', $transferid))
         || ($transferid === '' && $filename === '')) {
     coursemigrator_status_response('invalid_identity', 400);
 }
 $source = ['source_moodle_url' => $url, 'source_course_id' => $courseid];
+$reconciled = null;
+if ($migrationid > 0) {
+    $key = restore_reconciliation::key($source, $migrationid, $filename, $transferid);
+    $reconciled = $DB->get_record('course_migrator_receiver', $source + ['reconciled_backup_key' => $key]);
+}
 $params = $source;
-if ($transferid !== '') {
+if ($reconciled) {
+    $course = $DB->get_record('course', ['id' => $reconciled->destination_course_id], 'id,fullname,shortname,category');
+    if (!$course || $reconciled->restore_status !== 'success'
+            || ($destinationid > 0 && (int)$course->id !== $destinationid)
+            || !restore_reconciliation::matches_course($course, $shortname, $hierarchy)) {
+        coursemigrator_status_response('different_backup');
+    }
+    $records = [$reconciled];
+} else if ($transferid !== '') {
     $params['sftp_transfer_key'] = hash('sha256', $url . ':' . $transferid);
     $records = $DB->get_records('course_migrator_receiver', $params, 'id DESC', '*', 0, 2);
 } else {
@@ -134,17 +147,19 @@ if ($transferid !== '') {
 }
 $matchedidentity = count($records) > 1;
 $matchedother = false;
+$originalrestores = $source + ['restore_status' => 'success', 'reconciled_backup_key' => null];
 if ($matchedidentity) {
     $successful = $transferid !== ''
         ? $DB->get_records('course_migrator_receiver', $params + ['restore_status' => 'success'], 'id DESC')
         : coursemigrator_status_https_receipts($source, $filename, true);
     $match = coursemigrator_status_match_restore($successful, $shortname, $hierarchy);
     if ($match === null) {
-        $successful = $DB->get_records('course_migrator_receiver', $source + ['restore_status' => 'success'], 'id DESC');
+        $successful = $DB->get_records('course_migrator_receiver', $originalrestores, 'id DESC');
         $match = coursemigrator_status_match_restore($successful, $shortname, $hierarchy);
         $matchedother = $match !== null;
     }
     if ($match === null) {
+        coursemigrator_status_offer_reconciliation($source, $shortname, $hierarchy, $destinationid, $migrationid, $counts);
         coursemigrator_status_conflict('ambiguous', $source, $shortname, $hierarchy, false);
     }
     [$record, $course] = $match;
@@ -159,14 +174,20 @@ if (!$record || $record->restore_status !== 'success') {
     if (!$other) {
         coursemigrator_status_response($record ? 'failed' : 'not_found');
     }
-    $successful = $DB->get_records('course_migrator_receiver', $source + ['restore_status' => 'success'], 'id DESC');
+    $successful = $DB->get_records('course_migrator_receiver', $originalrestores, 'id DESC');
     $match = coursemigrator_status_match_restore($successful, $shortname, $hierarchy);
     if ($match === null) {
+        coursemigrator_status_offer_reconciliation($source, $shortname, $hierarchy, $destinationid, $migrationid, $counts);
         coursemigrator_status_conflict('different_backup', $source, $shortname, $hierarchy, !$record);
     }
     [$record, $course] = $match;
     $matchedidentity = true;
     $matchedother = true;
+}
+$historicalcounts = array_intersect_key((array)json_decode((string)$record->source_metadata_json, true),
+    array_flip(COURSEMIGRATOR_COURSE_METRICS));
+if ($matchedother || (!$reconciled && $counts !== null && $historicalcounts != $counts)) {
+    coursemigrator_status_offer_reconciliation($source, $shortname, $hierarchy, $destinationid, $migrationid, $counts);
 }
 $course = $course ?? $DB->get_record('course', ['id' => (int)$record->destination_course_id], 'id,fullname,shortname');
 if (!$course || empty($record->mbz_filename)) {
@@ -178,6 +199,9 @@ if ($verification['state'] === 'pending') {
 }
 $sourcecounts = $verification['source_counts'];
 if ($verification['state'] === 'archive_required') {
+    if ($matchedidentity || $reconciled) {
+        coursemigrator_status_offer_reconciliation($source, $shortname, $hierarchy, $destinationid, $migrationid, $counts);
+    }
     if ($matchedother) {
         coursemigrator_status_conflict(count($records) > 1 ? 'ambiguous' : 'different_backup', $source,
             $shortname, $hierarchy, false);
@@ -205,6 +229,7 @@ coursemigrator_status_response($verification['state'], 200, [
     'archive_retained' => true,
     'archive_course_files' => $verification['archive_course_files'],
     'file_verification' => $comparison['course_files'],
+    'reconciled_restore' => (bool)$reconciled,
     'matched_restore_identity' => $matchedidentity,
     'matched_other_backup' => $matchedother,
 ]);

@@ -134,5 +134,22 @@ function xmldb_local_coursemigrator_upgrade($oldversion) {
         upgrade_plugin_savepoint(true, 2026122801, 'local', 'coursemigrator');
     }
 
+    if ($oldversion < 2026122802) {
+        $table = new xmldb_table('course_migrator_receiver');
+        $fields = [
+            new xmldb_field('verification_status', XMLDB_TYPE_CHAR, '20', null, XMLDB_NOTNULL,
+                null, 'pending', 'archive_file_manifest'),
+            new xmldb_field('verification_message', XMLDB_TYPE_TEXT, null, null, null, null, null, 'verification_status'),
+            new xmldb_field('verification_checked_at', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL,
+                null, '0', 'verification_message'),
+        ];
+        foreach ($fields as $field) {
+            if (!$dbman->field_exists($table, $field)) {
+                $dbman->add_field($table, $field);
+            }
+        }
+        upgrade_plugin_savepoint(true, 2026122802, 'local', 'coursemigrator');
+    }
+
     return true;
 }

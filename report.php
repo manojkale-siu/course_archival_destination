@@ -172,9 +172,12 @@ if ($dateerror !== '') {
 }
 
 if ($errorsonly) {
-    $where[] = 'r.restore_status IN (:failedstatus, :errorstatus)';
+    $where[] = '(r.restore_status IN (:failedstatus, :errorstatus)
+        OR r.verification_status IN (:unverified, :archiverequired))';
     $params['failedstatus'] = 'failed';
     $params['errorstatus'] = 'error';
+    $params['unverified'] = 'unverified';
+    $params['archiverequired'] = 'archive_required';
 }
 
 $where_sql = '';
@@ -434,6 +437,21 @@ $filterparams = [
 $pagingurl = new moodle_url($baseurl, array_filter($filterparams, static function ($value) {
     return $value !== '';
 }));
+$recheckurl = new moodle_url($pagingurl, ['page' => $page]);
+$recheckid = optional_param('recheckreceipt', 0, PARAM_INT);
+if ($recheckid > 0 && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
+    require_sesskey();
+    $receipt = $DB->get_record('course_migrator_receiver', ['id' => $recheckid]);
+    if (!$receipt || !\local_coursemigrator\restore_verification::can_check($receipt)
+            || !$DB->record_exists('course', ['id' => $receipt->destination_course_id])) {
+        throw new moodle_exception('recheckunavailable', 'local_coursemigrator', $recheckurl);
+    }
+    $result = \local_coursemigrator\restore_verification::check($receipt);
+    $message = $result['state'] === 'pending'
+        ? get_string('recheckbusy', 'local_coursemigrator')
+        : $DB->get_field('course_migrator_receiver', 'verification_message', ['id' => $recheckid], MUST_EXIST);
+    redirect($recheckurl, s($message));
+}
 
 $PAGE->requires->css( new moodle_url('https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/css/bootstrap.min.css') );
 
@@ -964,6 +982,10 @@ echo $OUTPUT->header();
 
                             <?php endif; ?>
 
+                            <?php if (!empty($record->verification_message)): ?>
+                                <div class="small mt-2"><?php echo s($record->verification_message); ?></div>
+                            <?php endif; ?>
+
                         </td>
 
 
@@ -998,6 +1020,15 @@ echo $OUTPUT->header();
                                     Course Exists
 
                                 </span>
+                                <?php if (\local_coursemigrator\restore_verification::can_check($record)): ?>
+                                    <div class="mt-2">
+                                        <?php echo $OUTPUT->single_button(
+                                            new moodle_url($recheckurl, ['recheckreceipt' => (int)$record->id]),
+                                            get_string('rechecknow', 'local_coursemigrator'),
+                                            'post'
+                                        ); ?>
+                                    </div>
+                                <?php endif; ?>
 
                             <?php elseif (
                                 !empty($record->mbz_filename)

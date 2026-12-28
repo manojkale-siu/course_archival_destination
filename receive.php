@@ -827,9 +827,7 @@ try {
         'restore_logs' => json_encode($logs, JSON_UNESCAPED_SLASHES),
     
         'updated_at' => time(),
-    ]);
-    
-    
+    ] + \local_coursemigrator\restore_verification::result($metadatacomparison));
 
     $responsemessage = $metadataverification
             ? 'Course restored successfully and all metadata counts match.'

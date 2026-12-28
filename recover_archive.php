@@ -98,6 +98,9 @@ try {
             'submitted_filename' => $record->submitted_filename ?? ($transferid === '' ? $filename : null),
             'archive_course_files' => $manifest['total'],
             'archive_file_manifest' => $manifestjson,
+            'verification_status' => 'pending',
+            'verification_message' => null,
+            'verification_checked_at' => 0,
             'updated_at' => time(),
         ]);
     } catch (Throwable $e) {

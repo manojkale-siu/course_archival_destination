@@ -24,6 +24,15 @@ Configure Origin to upload to the SFTP path that resolves to `/data/temp` on the
 
 ## Transfer and verification
 
+Starting with Destination v1.1.18, site administrators can select **Recheck now** beside an existing restore in the Destination report. The result appears under the restore status. This verifies the retained MBZ against the existing course. Origin picks up the result through its normal verification workflow and remains responsible for cleanup.
+
+The hourly **Recheck Course Archival Destination restores** task queues one ad hoc verification for each latest eligible receipt that still needs checking. It skips receipts that passed and receipts checked in the previous hour, including checks requested by Origin. Site administrators can also run the batch from Moodle's Scheduled tasks page or from the Destination Moodle directory:
+
+```sh
+php admin/cli/scheduled_task.php --execute='\local_coursemigrator\task\verification_cron'
+php admin/cli/adhoc_task.php --classname='\local_coursemigrator\task\verify_restore'
+```
+
 Destination v1.1.17 verifies important file references from the retained MBZ by course or activity and by file area. The checks cover assignment uploads and online-text files, grading attachments and final annotated PDFs, course materials, forum files, and supported quiz/question files. Older receipts get their activity file manifest on the next Origin verification run. Missing expected references fail verification in their own activity. Temporary annotation files, ownerless question references, and broad inventory differences are reported as warnings.
 
 Destination v1.1.16 takes the expected course-file count from the validated MBZ instead of the live Origin file count. It counts files in the backed-up course, activity and block contexts and checks known question file mappings against the question records present in the backup. Expected counts from retained archives are saved separately from the original Origin statistics. Verification compares counts; file sizes and checksums of restored images are available for troubleshooting.

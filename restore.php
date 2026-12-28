@@ -258,6 +258,9 @@ try {
         'id' => $id,
         'archive_course_files' => $manifest['total'],
         'archive_file_manifest' => json_encode($manifest, JSON_THROW_ON_ERROR),
+        'verification_status' => 'pending',
+        'verification_message' => null,
+        'verification_checked_at' => 0,
     ]);
 
     if ($backuppath !== '' && is_dir($backuppath)) {

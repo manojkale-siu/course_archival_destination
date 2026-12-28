@@ -1,6 +1,14 @@
 <?php
 
 $string['pluginname'] = 'Course Migrator Receiver';
+$string['rechecknow'] = 'Recheck now';
+$string['recheckunavailable'] = 'Choose a successful restore with an existing Destination course and a saved MBZ.';
+$string['recheckbusy'] = 'This restore is already being checked or updated. Check the report again after the current job finishes.';
+$string['recheckarchiverequired'] = 'The retained MBZ is missing or could not be validated. Origin cron can recover it from the saved backup.';
+$string['recheckpassed'] = 'Verification passed. Important MBZ file references verified: {$a}.';
+$string['recheckfailed'] = 'Verification needs attention. {$a}';
+$string['recheckwarnings'] = 'File warnings: {$a}';
+$string['verificationcron'] = 'Recheck Course Archival Destination restores';
 $string['receivetoken'] = 'Shared Origin authentication token';
 $string['receivetoken_desc'] = 'Enter the shared token used by Origins for multipart uploads, SFTP metadata and migration status checks. Moodle stores it encrypted.';
 $string['invalidreceivetoken'] = 'Enter a token without line breaks or clear this setting to disable HTTPS receiver authentication.';

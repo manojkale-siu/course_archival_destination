@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" ?>
-<XMLDB PATH="local/coursemigrator/db" VERSION="20261226" COMMENT="XMLDB file for Course Migrator Receiver"
+<XMLDB PATH="local/coursemigrator/db" VERSION="20261228" COMMENT="XMLDB file for Course Migrator Receiver"
     xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
     xsi:noNamespaceSchemaLocation="http://www.moodle.org/xsd/core_xmldb_v2.0.xsd">
 
@@ -30,6 +30,9 @@
                 <FIELD NAME="submitted_filename" TYPE="char" LENGTH="255" NOTNULL="false" SEQUENCE="false"/>
                 <FIELD NAME="archive_course_files" TYPE="int" LENGTH="10" NOTNULL="false" SEQUENCE="false"/>
                 <FIELD NAME="archive_file_manifest" TYPE="text" NOTNULL="false" SEQUENCE="false"/>
+                <FIELD NAME="verification_status" TYPE="char" LENGTH="20" NOTNULL="true" SEQUENCE="false" DEFAULT="pending"/>
+                <FIELD NAME="verification_message" TYPE="text" NOTNULL="false" SEQUENCE="false"/>
+                <FIELD NAME="verification_checked_at" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="false" DEFAULT="0"/>
                 
                 <FIELD NAME="source_metadata_json" TYPE="text" NOTNULL="false" SEQUENCE="false"/>
                 <FIELD NAME="destination_metadata_json" TYPE="text" NOTNULL="false" SEQUENCE="false"/>

@@ -58,11 +58,6 @@ try {
         $counts = json_decode(optional_param('source_counts', '', PARAM_RAW), true);
         $shortname = required_param('expected_shortname', PARAM_RAW_TRIMMED);
         $hierarchy = json_decode(required_param('expected_hierarchy', PARAM_RAW), true);
-        $match = restore_reconciliation::find($source, $shortname, $hierarchy, $destinationid, $counts);
-        if ($match === null || (int)$match[0]->id !== $id) {
-            throw new RuntimeException('Destination could not confirm the existing course and matching historical receipt.');
-        }
-        [$historical, $course] = $match;
         $record = $DB->get_record('course_migrator_receiver', $source + ['reconciled_backup_key' => $key]);
         if ($record) {
             $receiptlock = $factory->get_lock('archive-recovery-' . $record->id, 2);
@@ -70,18 +65,19 @@ try {
                 throw new RuntimeException('The reconciliation receipt is busy or points to a different course.');
             }
         }
-    } else {
-        $params = ['url' => $url, 'courseid' => $courseid];
-        $where = 'source_moodle_url = :url AND source_course_id = :courseid AND reconciled_backup_key IS NULL';
-        if ($transferid !== '') {
-            $where .= ' AND sftp_transfer_key = :transferkey';
-            $params['transferkey'] = hash('sha256', $url . ':' . $transferid);
+        if ($record && (int)$record->id === $id) {
+            if (!$DB->record_exists('course', ['id' => $destinationid])) {
+                throw new RuntimeException('The linked Destination course no longer exists.');
+            }
         } else {
-            $where .= ' AND sftp_transfer_key IS NULL AND (submitted_filename = :submitted'
-                . ' OR (submitted_filename IS NULL AND mbz_filename = :legacy))';
-            $params += ['submitted' => $filename, 'legacy' => $filename];
+            $match = restore_reconciliation::find($source, $shortname, $hierarchy, $destinationid, $counts, $filename, $transferid);
+            if ($match === null || (int)$match[0]->id !== $id) {
+                throw new RuntimeException('Destination could not confirm the existing course and matching historical receipt.');
+            }
+            [$historical, $course] = $match;
         }
-        $receipts = $DB->get_records_select('course_migrator_receiver', $where, $params, 'id DESC', '*', 0, 2);
+    } else {
+        $receipts = restore_reconciliation::exact_receipts($source, $filename, $transferid, false, 2);
         $record = $receipts[$id] ?? null;
         if (count($receipts) !== 1 || !$record || $record->restore_status !== 'success'
                 || (int)$record->destination_course_id !== $destinationid

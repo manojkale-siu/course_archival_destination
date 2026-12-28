@@ -37,9 +37,19 @@ final class restore_reconciliation {
     }
 
     /** Require a unique course, a successful receipt from the same source, and compatible saved counts. */
-    public static function find(array $source, string $shortname, $hierarchy, int $expectedid, $counts): ?array {
+    public static function find(array $source, string $shortname, $hierarchy, int $expectedid, $counts,
+            string $filename = '', string $transferid = ''): ?array {
         global $DB;
-        if ($shortname === '' || !self::valid_hierarchy($hierarchy) || !is_array($counts)) {
+        if (!is_array($counts)) {
+            return null;
+        }
+        if ($expectedid > SITEID) {
+            $linked = self::find_linked($source, $expectedid, $counts, $filename, $transferid);
+            if ($linked !== null) {
+                return $linked;
+            }
+        }
+        if ($shortname === '' || !self::valid_hierarchy($hierarchy)) {
             return null;
         }
         $courses = $DB->get_records('course', ['shortname' => $shortname], 'id ASC',
@@ -65,6 +75,59 @@ final class restore_reconciliation {
             }
         }
         return $match ? [$match, $course] : null;
+    }
+
+    /** Confirm an existing Origin link using the exact backup identity, even after a course was moved or renamed. */
+    public static function find_linked(array $source, int $destinationid, array $counts, string $filename,
+            string $transferid): ?array {
+        global $DB;
+        if ($destinationid <= SITEID || ($filename === '' && $transferid === '')) {
+            return null;
+        }
+        $match = null;
+        foreach (self::exact_receipts($source, $filename, $transferid, true) as $receipt) {
+            if ((int)$receipt->destination_course_id !== $destinationid) {
+                return null;
+            }
+            $saved = json_decode((string)$receipt->source_metadata_json, true);
+            if ($match === null && self::compatible_counts($counts, $saved)) {
+                $match = $receipt;
+            }
+        }
+        if (!$match) {
+            return null;
+        }
+        foreach ($DB->get_records('course_migrator_receiver', [
+            'destination_course_id' => $destinationid, 'restore_status' => 'success',
+        ], 'id ASC', 'id,source_moodle_url,source_course_id') as $receipt) {
+            if ($receipt->source_moodle_url !== $source['source_moodle_url']
+                    || (int)$receipt->source_course_id !== $source['source_course_id']) {
+                return null;
+            }
+        }
+        $course = $DB->get_record('course', ['id' => $destinationid], 'id,fullname,shortname,category');
+        return $course ? [$match, $course] : null;
+    }
+
+    /** Use the original transfer ID or submitted filename to locate legacy and current restore receipts. */
+    public static function exact_receipts(array $source, string $filename, string $transferid, bool $successfulonly = false,
+            int $limit = 0): array {
+        global $DB;
+        $where = 'source_moodle_url = :source_moodle_url AND source_course_id = :source_course_id AND reconciled_backup_key IS NULL';
+        $params = $source;
+        if ($transferid !== '') {
+            $where .= ' AND sftp_transfer_key = :transferkey';
+            $params['transferkey'] = hash('sha256', $source['source_moodle_url'] . ':' . $transferid);
+        } else {
+            $where .= ' AND sftp_transfer_key IS NULL'
+                . ' AND (submitted_filename = :submitted OR (submitted_filename IS NULL AND mbz_filename = :legacy))';
+            $params += ['submitted' => $filename, 'legacy' => $filename];
+        }
+        if ($successfulonly) {
+            $where .= ' AND restore_status = :success';
+            $params['success'] = 'success';
+        }
+        return $DB->get_records_select('course_migrator_receiver', $where, $params, 'id DESC', '*', 0, $limit);
     }
 
     /** Historical raw inventory counts can differ. The current MBZ supplies the file baseline. */

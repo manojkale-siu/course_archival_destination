@@ -3,6 +3,6 @@
 defined('MOODLE_INTERNAL') || die();
 
 $plugin->component = 'local_coursemigrator';
-$plugin->version = 2026122803;
+$plugin->version = 2026122804;
 $plugin->requires = 2024100700; // Moodle 4.5.
-$plugin->release = '1.1.19';
+$plugin->release = '1.1.20';

@@ -16,21 +16,6 @@ function coursemigrator_status_response(string $state, int $code = 200, array $d
     exit;
 }
 
-/** Locate HTTPS receipts by the submitted name, including archives saved before renaming was introduced. */
-function coursemigrator_status_https_receipts(array $source, string $filename, bool $successfulonly = false, int $limit = 0): array {
-    global $DB;
-
-    $where = 'source_moodle_url = :source_moodle_url AND source_course_id = :source_course_id'
-        . ' AND sftp_transfer_key IS NULL AND reconciled_backup_key IS NULL'
-        . ' AND (submitted_filename = :submitted OR (submitted_filename IS NULL AND mbz_filename = :legacy))';
-    $params = $source + ['submitted' => $filename, 'legacy' => $filename];
-    if ($successfulonly) {
-        $where .= ' AND restore_status = :success';
-        $params['success'] = 'success';
-    }
-    return $DB->get_records_select('course_migrator_receiver', $where, $params, 'id DESC', '*', 0, $limit);
-}
-
 /** Resolve duplicate receipts only when they identify one restored course and agree on its backup. */
 function coursemigrator_status_match_restore(array $records, string $shortname, $hierarchy): ?array {
     global $DB;
@@ -85,11 +70,11 @@ function coursemigrator_status_conflict(string $state, array $source, string $sh
 
 /** Offer archive-only recovery to clients that can send an exact saved MBZ for this migration. */
 function coursemigrator_status_offer_reconciliation(array $source, string $shortname, $hierarchy,
-        int $destinationid, int $migrationid, $counts): void {
+        int $destinationid, int $migrationid, $counts, string $filename, string $transferid): void {
     if ($migrationid <= 0) {
         return;
     }
-    $match = restore_reconciliation::find($source, $shortname, $hierarchy, $destinationid, $counts);
+    $match = restore_reconciliation::find($source, $shortname, $hierarchy, $destinationid, $counts, $filename, $transferid);
     if ($match !== null) {
         [$record, $course] = $match;
         coursemigrator_status_response('reconcile_archive', 200, [
@@ -125,41 +110,39 @@ if ($url === '' || $courseid < 2 || ($transferid !== '' && !preg_match('/\A[a-f0
     coursemigrator_status_response('invalid_identity', 400);
 }
 $source = ['source_moodle_url' => $url, 'source_course_id' => $courseid];
+$reconciliation = [$source, $shortname, $hierarchy, $destinationid, $migrationid, $counts, $filename, $transferid];
 $reconciled = null;
 if ($migrationid > 0) {
     $key = restore_reconciliation::key($source, $migrationid, $filename, $transferid);
     $reconciled = $DB->get_record('course_migrator_receiver', $source + ['reconciled_backup_key' => $key]);
 }
-$params = $source;
 if ($reconciled) {
     $course = $DB->get_record('course', ['id' => $reconciled->destination_course_id], 'id,fullname,shortname,category');
-    if (!$course || $reconciled->restore_status !== 'success'
-            || ($destinationid > 0 && (int)$course->id !== $destinationid)
-            || !restore_reconciliation::matches_course($course, $shortname, $hierarchy)) {
+    if (!$course || $reconciled->restore_status !== 'success' || ($destinationid > SITEID
+            ? (int)$course->id !== $destinationid : !restore_reconciliation::matches_course($course, $shortname, $hierarchy))) {
         coursemigrator_status_response('different_backup');
     }
     $records = [$reconciled];
-} else if ($transferid !== '') {
-    $params['sftp_transfer_key'] = hash('sha256', $url . ':' . $transferid);
-    $records = $DB->get_records('course_migrator_receiver', $params, 'id DESC', '*', 0, 2);
 } else {
-    $records = coursemigrator_status_https_receipts($source, $filename, false, 2);
+    $records = restore_reconciliation::exact_receipts($source, $filename, $transferid, false, 2);
 }
 $matchedidentity = count($records) > 1;
 $matchedother = false;
 $originalrestores = $source + ['restore_status' => 'success', 'reconciled_backup_key' => null];
 if ($matchedidentity) {
-    $successful = $transferid !== ''
-        ? $DB->get_records('course_migrator_receiver', $params + ['restore_status' => 'success'], 'id DESC')
-        : coursemigrator_status_https_receipts($source, $filename, true);
+    $successful = restore_reconciliation::exact_receipts($source, $filename, $transferid, true);
     $match = coursemigrator_status_match_restore($successful, $shortname, $hierarchy);
+    if ($migrationid > 0 && $destinationid > SITEID && is_array($counts)
+            && ($match === null || (int)$match[1]->id !== $destinationid)) {
+        $match = restore_reconciliation::find_linked($source, $destinationid, $counts, $filename, $transferid);
+    }
     if ($match === null) {
         $successful = $DB->get_records('course_migrator_receiver', $originalrestores, 'id DESC');
         $match = coursemigrator_status_match_restore($successful, $shortname, $hierarchy);
         $matchedother = $match !== null;
     }
     if ($match === null) {
-        coursemigrator_status_offer_reconciliation($source, $shortname, $hierarchy, $destinationid, $migrationid, $counts);
+        coursemigrator_status_offer_reconciliation(...$reconciliation);
         coursemigrator_status_conflict('ambiguous', $source, $shortname, $hierarchy, false);
     }
     [$record, $course] = $match;
@@ -177,7 +160,7 @@ if (!$record || $record->restore_status !== 'success') {
     $successful = $DB->get_records('course_migrator_receiver', $originalrestores, 'id DESC');
     $match = coursemigrator_status_match_restore($successful, $shortname, $hierarchy);
     if ($match === null) {
-        coursemigrator_status_offer_reconciliation($source, $shortname, $hierarchy, $destinationid, $migrationid, $counts);
+        coursemigrator_status_offer_reconciliation(...$reconciliation);
         coursemigrator_status_conflict('different_backup', $source, $shortname, $hierarchy, !$record);
     }
     [$record, $course] = $match;
@@ -187,31 +170,37 @@ if (!$record || $record->restore_status !== 'success') {
 $historicalcounts = array_intersect_key((array)json_decode((string)$record->source_metadata_json, true),
     array_flip(COURSEMIGRATOR_COURSE_METRICS));
 if ($matchedother || (!$reconciled && $counts !== null && $historicalcounts != $counts)) {
-    coursemigrator_status_offer_reconciliation($source, $shortname, $hierarchy, $destinationid, $migrationid, $counts);
+    coursemigrator_status_offer_reconciliation(...$reconciliation);
 }
 $course = $course ?? $DB->get_record('course', ['id' => (int)$record->destination_course_id], 'id,fullname,shortname');
-if (!$course || empty($record->mbz_filename)) {
+if (!$course) {
     coursemigrator_status_response('unverified');
 }
-$verification = \local_coursemigrator\restore_verification::check($record);
+$verification = empty($record->mbz_filename)
+    ? ['state' => 'archive_required', 'source_counts' => json_decode((string)$record->source_metadata_json, true)]
+    : \local_coursemigrator\restore_verification::check($record);
 if ($verification['state'] === 'pending') {
     coursemigrator_status_response('pending');
 }
 $sourcecounts = $verification['source_counts'];
 if ($verification['state'] === 'archive_required') {
+    if ($reconciled && (int)$course->id === $destinationid) {
+        coursemigrator_status_response('reconcile_archive', 200, ['course' => $course, 'receipt_id' => (int)$record->id]);
+    }
     if ($matchedidentity || $reconciled) {
-        coursemigrator_status_offer_reconciliation($source, $shortname, $hierarchy, $destinationid, $migrationid, $counts);
+        coursemigrator_status_offer_reconciliation(...$reconciliation);
     }
     if ($matchedother) {
         coursemigrator_status_conflict(count($records) > 1 ? 'ambiguous' : 'different_backup', $source,
             $shortname, $hierarchy, false);
     }
-    $canrecover = !$matchedidentity && !$matchedother && (int)$course->id === $destinationid;
+    $canrecover = !$matchedidentity && (int)$course->id === $destinationid;
     coursemigrator_status_response('archive_required', 200, [
         'course' => $course,
         'source_counts' => $sourcecounts,
         'transfer_id' => $transferid,
         'receipt_id' => $canrecover ? (int)$record->id : null,
+        'archive_recovery_blocker' => $canrecover ? null : 'Could not confirm one linked Destination course for the saved MBZ.',
         'archive_retained' => false,
         'matched_restore_identity' => $matchedidentity,
         'matched_other_backup' => false,

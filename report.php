@@ -794,7 +794,7 @@ echo $OUTPUT->header();
 
                         <th>Created</th>
 
-                        <th>Action</th>
+                        <th><?php echo get_string('actions'); ?></th>
 
                     </tr>
 
@@ -1009,18 +1009,19 @@ echo $OUTPUT->header();
                         </td>
 
 
-                        <!-- Action -->
+                        <!-- Actions -->
 
                         <td>
 
-                            <?php if (!empty($record->existing_course_id)): ?>
+                            <?php if (!empty($record->existing_course_id) && $record->restore_status === 'success'): ?>
 
                                 <span class="badge bg-success">
 
                                     Course Exists
 
                                 </span>
-                                <?php if (\local_coursemigrator\restore_verification::can_check($record)): ?>
+                                <?php if ($record->verification_status !== 'verified'
+                                        && \local_coursemigrator\restore_verification::can_check($record)): ?>
                                     <div class="mt-2">
                                         <?php echo $OUTPUT->single_button(
                                             new moodle_url($recheckurl, ['recheckreceipt' => (int)$record->id]),
@@ -1042,7 +1043,8 @@ echo $OUTPUT->header();
                                     data-sesskey="<?php echo sesskey(); ?>"
                                     data-url="<?php echo (new moodle_url('/local/coursemigrator/restore.php'))->out(false); ?>">
                                 
-                                    Restore
+                                    <?php echo in_array($record->restore_status, ['pending', 'failed', 'error'], true)
+                                        ? get_string('rechecknow', 'local_coursemigrator') : get_string('restore'); ?>
                                 
                                 </button>
 
@@ -1139,10 +1141,9 @@ document.addEventListener('click', async function (event) {
 
     try {
         const url = new URL(button.dataset.url, window.location.origin);
-        url.searchParams.set('id', button.dataset.id);
-        url.searchParams.set('sesskey', button.dataset.sesskey);
-
         const response = await fetch(url, {
+            method: 'POST',
+            body: new URLSearchParams({id: button.dataset.id, sesskey: button.dataset.sesskey}),
             credentials: 'same-origin',
             headers: { 'Accept': 'application/json' }
         });

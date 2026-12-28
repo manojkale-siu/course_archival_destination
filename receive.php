@@ -291,6 +291,14 @@ $migrationid = $DB->insert_record('course_migrator_receiver', [
     'updated_at' => time(),
 ]);
 
+$receiptlock = \core\lock\lock_config::get_lock_factory('local_coursemigrator')->get_lock('restore-receipt-' . $migrationid, 2);
+if (!$receiptlock) {
+    http_response_code(409);
+    coursemigrator_response(false, 'Another job is processing this restore receipt.');
+}
+register_shutdown_function(static function () use ($receiptlock): void {
+    $receiptlock->release();
+});
 
 
 

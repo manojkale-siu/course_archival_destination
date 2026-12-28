@@ -104,12 +104,52 @@ function coursemigrator_restore_update(
 }
 
 try {
-    $migration = $DB->get_record(
+    if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
+        http_response_code(405);
+        coursemigrator_json_response(false, 'Restoring a course requires POST.');
+    }
+    $factory = \core\lock\lock_config::get_lock_factory('local_coursemigrator');
+    $receiptlock = $factory->get_lock('restore-receipt-' . $id, 2);
+    if (!$receiptlock) {
+        coursemigrator_json_response(false, 'This restore receipt is already being processed.');
+    }
+    register_shutdown_function(static function () use ($receiptlock): void {
+        $receiptlock->release();
+    });
+    $receipt = $DB->get_record(
         'course_migrator_receiver',
         ['id' => $id],
         '*',
         MUST_EXIST
     );
+    $shortname = trim((string)$receipt->source_course_shortname);
+    if ($shortname === '') {
+        throw new moodle_exception('Source course shortname is missing.');
+    }
+    $shortnamelock = $factory->get_lock('shortname:' . hash('sha256', \core_text::strtolower($shortname)), 2);
+    if (!$shortnamelock) {
+        coursemigrator_json_response(false, 'Another restore is running for this course. Check the report again when it finishes.');
+    }
+    register_shutdown_function(static function () use ($shortnamelock): void {
+        $shortnamelock->release();
+    });
+    $receipt = $DB->get_record('course_migrator_receiver', ['id' => $id], '*', MUST_EXIST);
+    if ($shortname !== trim((string)$receipt->source_course_shortname)) {
+        coursemigrator_json_response(false, 'The course shortname changed. Refresh the report and retry.');
+    }
+    $linked = !empty($receipt->destination_course_id)
+        ? $DB->get_record('course', ['id' => $receipt->destination_course_id], 'id,fullname') : false;
+    if ($linked && $receipt->restore_status === 'success') {
+        coursemigrator_json_response(true, 'Course already exists.', [
+            'courseid' => (int)$linked->id,
+            'courseurl' => (new moodle_url('/course/view.php', ['id' => $linked->id]))->out(false),
+            'alreadyexists' => true,
+        ]);
+    }
+    if ($linked || $DB->record_exists('course', ['shortname' => $shortname])) {
+        coursemigrator_json_response(false, 'An existing Destination course needs review before this restore can be retried.');
+    }
+    $migration = $receipt;
 
     $institute = trim((string)$migration->institute);
     $program = trim((string)$migration->program);
@@ -142,46 +182,11 @@ try {
         );
     }
 
-    $shortname = trim((string)$migration->source_course_shortname);
-
-    if ($shortname === '') {
-        throw new moodle_exception('Source course shortname is missing.');
-    }
-
     $backupid = restore_controller::get_tempdir_name(SITEID, $USER->id);
     $backuppath = \local_coursemigrator\archive::extract_for_course($filepath, $backupid,
         (int)$migration->source_course_id, (string)$migration->source_moodle_url);
     $logs[] = 'MBZ extracted and source course ID confirmed.';
     $manifest = \local_coursemigrator\file_manifest::read($backuppath);
-
-    // Do not create a duplicate course.
-    $existing = $DB->get_record(
-        'course',
-        ['shortname' => $shortname],
-        'id,fullname',
-        IGNORE_MULTIPLE
-    );
-
-    if ($existing) {
-        fulldelete($backuppath);
-        coursemigrator_restore_update(
-            $id,
-            'success',
-            'Course already exists on the destination.',
-            ['Restore skipped because the course already exists.'],
-            (int)$existing->id
-        );
-
-        coursemigrator_json_response(true, 'Course already exists.', [
-            'courseid' => (int)$existing->id,
-            'coursename' => $existing->fullname,
-            'courseurl' => (new moodle_url(
-                '/course/view.php',
-                ['id' => $existing->id]
-            ))->out(false),
-            'alreadyexists' => true,
-        ]);
-    }
 
     // Find or create the hierarchy.
     $category = coursemigrator_restore_get_category($institute, 0);
